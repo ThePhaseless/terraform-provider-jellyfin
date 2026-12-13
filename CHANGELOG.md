@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Supports JellyfinSecurity plugin 2.8.1.1.
+
 ### Added
 
 - `jellyfin_plugin_configuration`: `merge`. When true, each write reads the plugin's configuration, sets the keys `configuration_json` names on it object by object (lists are replaced whole) and posts the result, so keys set outside Terraform survive. It defaults to false, which keeps today's behaviour.
@@ -14,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `jellyfin_api_key`: `store_access_token`, default `true`. Set it to `false` to keep the access token out of state: state keeps `access_token_sha256`, `access_token` is null, `id` becomes `sha256:<access_token_sha256>`, and Terraform finds the key by its hash. Changing it updates the key in place and keeps its token. Import such a key by its `sha256:` ID.
 - `jellyfin_api_key`: computed `access_token_sha256`, the hex SHA-256 of the access token. State from earlier releases gets it on the next refresh.
 - `jellyfin_api_key` ephemeral resource (Terraform 1.10+): reads the access token of an existing key by `access_token_sha256`, or by `app_name` when only one key has that name, without writing it to plan or state.
+- `jellyfin_security_plugin_configuration`: sign-in through a header set by a trusted reverse proxy (`header_sign_in_enabled`, `header_sign_in_user_header`, `header_sign_in_groups_header`, `header_sign_in_allowed_groups`, `header_sign_in_proxy_cidrs`, `header_sign_in_email_domains`, `header_sign_in_bypass_plugin_two_fa`, `header_sign_in_allow_admins`), sign-in codes for apps that cannot show the 2FA challenge (`accept_code_after_password`, `send_sign_in_code_to_apps`, `accept_sign_in_code_alone`) and `oidc_providers[*].auto_redirect` (JellyfinSecurity 2.7.0).
+- `jellyfin_security_plugin_configuration`: `passkeys_enabled`, `apply_branding_css` and `geo_ip_auto_update` (JellyfinSecurity 2.8.0).
+
+### Fixed
+
+- `jellyfin_security_plugin_configuration`: an apply no longer turns off the automatic redirect (`AutoRedirect`) of OIDC providers on JellyfinSecurity 2.7.0 or later.
 
 ## [0.9.0] - 2026-11-04
 
