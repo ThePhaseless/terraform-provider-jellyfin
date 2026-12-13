@@ -5,6 +5,7 @@ package provider
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -13,9 +14,11 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/defaults"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -133,7 +136,7 @@ func TestUnitPluginConfigurationReadsBackTheKeysItManages(t *testing.T) {
 		t.Fatal(d)
 	}
 	created := resource.CreateResponse{State: tfsdk.State{Schema: s, Raw: null}}
-	r.Create(ctx, resource.CreateRequest{Plan: plan}, &created)
+	r.Create(ctx, resource.CreateRequest{Config: tfsdk.Config{Schema: s, Raw: plan.Raw}, Plan: plan}, &created)
 	if created.Diagnostics.HasError() {
 		t.Fatal(created.Diagnostics)
 	}
@@ -159,5 +162,232 @@ func TestUnitPluginConfigurationReadsBackTheKeysItManages(t *testing.T) {
 	r.Read(ctx, resource.ReadRequest{State: imported}, &read)
 	if d := read.State.Get(ctx, &got); d.HasError() || !strings.Contains(got.Configuration.ValueString(), "RateLimit") {
 		t.Errorf("imported configuration_json = %s (%v), want every served key", got.Configuration.ValueString(), d)
+	}
+	if !got.Merge.Equal(types.BoolValue(false)) {
+		t.Errorf("imported merge = %v, want false", got.Merge)
+	}
+}
+
+func TestUnitPostedConfiguration(t *testing.T) {
+	wo := path.Root("configuration_json_wo")
+	cfg := path.Root("configuration_json")
+	cases := []struct {
+		name, configuration, wo, served string
+		merge                           bool
+		want                            string
+		errPath                         path.Path
+		errHas                          string
+	}{
+		{name: "legacy path is byte-identical", configuration: "[1]", want: "[1]"},
+		{name: "nested addition", configuration: `{"O":{"e":{"Id":"x"}}}`, wo: `{"O":{"e":{"Secret":"s3"}}}`, want: `{"O":{"e":{"Id":"x","Secret":"s3"}}}`},
+		{name: "new top-level key", configuration: `{"A":1}`, wo: `{"Token":"s3"}`, want: `{"A":1,"Token":"s3"}`},
+		{name: "wo sets a scalar key", configuration: `{"RateLimit":1}`, wo: `{"RateLimit":"s3cr3t"}`, errPath: wo, errHas: "RateLimit"},
+		{name: "object against scalar", configuration: `{"O":{"a":1}}`, wo: `{"O":"s3cr3t"}`, errPath: wo, errHas: "O is set"},
+		{name: "nested scalar collision", configuration: `{"O":{"a":1}}`, wo: `{"O":{"a":"s3cr3t"}}`, errPath: wo, errHas: "O.a is set"},
+		{name: "wo key in another case", configuration: `{"RateLimit":1}`, wo: `{"ratelimit":"s3cr3t"}`, errPath: wo, errHas: "ratelimit is set"},
+		{name: "wo object key in another case", configuration: `{"OidConfigs":{"a":{"Id":"x"}}}`, wo: `{"oidConfigs":{"a":{"S":"s3cr3t"}}}`, errPath: wo, errHas: "oidConfigs is set"},
+		{name: "nested key in another case", configuration: `{"O":{"Id":"x"}}`, wo: `{"O":{"id":"s3cr3t"}}`, errPath: wo, errHas: "O.id is set"},
+		{name: "lists at the same key", configuration: `{"L":[1]}`, wo: `{"L":["s3cr3t"]}`, errPath: wo, errHas: "L is set"},
+		{name: "wo is a string", configuration: `{}`, wo: `"s3cr3t"`, errPath: wo},
+		{name: "wo is a list", configuration: `{}`, wo: `["s3cr3t"]`, errPath: wo},
+		{name: "wo is invalid JSON", configuration: `{}`, wo: `{"a":s3cr3t`, errPath: wo},
+		{name: "wo has trailing data", configuration: `{}`, wo: `{"a":1}{"b":"s3cr3t"}`, errPath: wo},
+		{name: "configuration not an object with wo", configuration: "[1]", wo: `{"a":1}`, errPath: cfg},
+		{name: "merge keeps served keys", configuration: `{"B":{"X":5},"L":[3]}`, served: `{"A":1,"B":{"X":1,"Y":2},"L":[1,2],"Big":12345678901234567890}`, merge: true, want: `{"A":1,"B":{"X":5,"Y":2},"L":[3],"Big":12345678901234567890}`},
+		{name: "merge with wo", configuration: `{"B":{"X":5}}`, wo: `{"B":{"S":"s3"}}`, served: `{"A":1,"B":{"X":1}}`, merge: true, want: `{"A":1,"B":{"X":5,"S":"s3"}}`},
+		{name: "merge with configuration not an object", configuration: "[1]", served: `{}`, merge: true, errPath: cfg},
+		{name: "merge with served not an object", configuration: `{}`, served: `[1]`, merge: true, errPath: cfg},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := types.StringNull()
+			if c.wo != "" {
+				w = types.StringValue(c.wo)
+			}
+			got, p, err := postedConfiguration(c.configuration, w, c.served, c.merge)
+			if len(c.errPath.Steps()) == 0 {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c.name == "legacy path is byte-identical" {
+					if got != c.want {
+						t.Errorf("got %s, want %s", got, c.want)
+					}
+					return
+				}
+				g, _ := normalizeJSON(got)
+				w, _ := normalizeJSON(c.want)
+				if g != w {
+					t.Errorf("got %s, want %s", got, c.want)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("got %s, want an error", got)
+			}
+			if !p.Equal(c.errPath) {
+				t.Errorf("error path %s, want %s", p, c.errPath)
+			}
+			if strings.Contains(err.Error(), "s3cr3t") {
+				t.Errorf("error leaks the write-only value: %v", err)
+			}
+			if !strings.Contains(err.Error(), c.errHas) {
+				t.Errorf("error %q does not contain %q", err, c.errHas)
+			}
+		})
+	}
+}
+
+// pluginConfigurationRaw returns the raw object of a model, for a Config,
+// Plan or State.
+func pluginConfigurationRaw(t *testing.T, s schema.Schema, m PluginConfigurationResourceModel) tftypes.Value {
+	t.Helper()
+	st := tfsdk.State{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(t.Context()), nil)}
+	if d := st.Set(t.Context(), &m); d.HasError() {
+		t.Fatal(d)
+	}
+	return st.Raw
+}
+
+func TestUnitPluginConfigurationValidateConfig(t *testing.T) {
+	r := &PluginConfigurationResource{}
+	s := schemaOf(r)
+	model := func(configuration jsontypes.Normalized, wo types.String, merge bool) PluginConfigurationResourceModel {
+		return PluginConfigurationResourceModel{
+			ID: types.StringNull(), PluginID: types.StringValue("p"), Configuration: configuration,
+			Merge: types.BoolValue(merge), ConfigurationWO: wo, ConfigurationWOVersion: types.Int64Value(1),
+		}
+	}
+	cases := []struct {
+		name    string
+		m       PluginConfigurationResourceModel
+		errPath path.Path
+	}{
+		{"collision", model(jsontypes.NewNormalizedValue(`{"A":1}`), types.StringValue(`{"A":2}`), false), path.Root("configuration_json_wo")},
+		{"write-only value empty", model(jsontypes.NewNormalizedValue(`{"A":1}`), types.StringValue(""), false), path.Root("configuration_json_wo")},
+		{"write-only value unknown", model(jsontypes.NewNormalizedValue(`{"A":1}`), types.StringUnknown(), false), path.Path{}},
+		{"configuration unknown", model(jsontypes.NewNormalizedUnknown(), types.StringValue(`{"A":2}`), false), path.Path{}},
+		{"nested addition", model(jsontypes.NewNormalizedValue(`{"O":{"a":1}}`), types.StringValue(`{"O":{"b":2}}`), false), path.Path{}},
+		{"merge with a list", model(jsontypes.NewNormalizedValue(`[1]`), types.StringNull(), true), path.Root("configuration_json")},
+		{"write-only value with a list", model(jsontypes.NewNormalizedValue(`[1]`), types.StringValue(`{"a":1}`), false), path.Root("configuration_json")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var resp resource.ValidateConfigResponse
+			r.ValidateConfig(t.Context(), resource.ValidateConfigRequest{Config: tfsdk.Config{Schema: s, Raw: pluginConfigurationRaw(t, s, c.m)}}, &resp)
+			errs := resp.Diagnostics.Errors()
+			if len(c.errPath.Steps()) == 0 {
+				if len(errs) != 0 {
+					t.Fatalf("unexpected errors: %v", errs)
+				}
+				return
+			}
+			if len(errs) != 1 || errs[0].Summary() != "Invalid plugin configuration" {
+				t.Fatalf("errors = %v, want one Invalid plugin configuration", errs)
+			}
+			withPath, ok := errs[0].(diag.DiagnosticWithPath)
+			if !ok || !withPath.Path().Equal(c.errPath) {
+				t.Errorf("error %v, want it at %s", errs[0], c.errPath)
+			}
+		})
+	}
+}
+
+func TestUnitPluginConfigurationWriteOnlySchema(t *testing.T) {
+	s := schemaOf(NewPluginConfigurationResource())
+	wo, ok := s.Attributes["configuration_json_wo"].(schema.StringAttribute)
+	if !ok || !wo.WriteOnly || !wo.Sensitive || !wo.Optional || wo.Computed {
+		t.Errorf("configuration_json_wo = %#v, want an optional, sensitive, write-only string", s.Attributes["configuration_json_wo"])
+	}
+	version, ok := s.Attributes["configuration_json_wo_version"].(schema.Int64Attribute)
+	if !ok || !version.Optional || version.WriteOnly {
+		t.Errorf("configuration_json_wo_version = %#v, want an optional int64", s.Attributes["configuration_json_wo_version"])
+	}
+	merge, ok := s.Attributes["merge"].(schema.BoolAttribute)
+	if !ok || !merge.Optional || !merge.Computed || merge.Default == nil {
+		t.Fatalf("merge = %#v, want an optional, computed bool with a default", s.Attributes["merge"])
+	}
+	var resp defaults.BoolResponse
+	merge.Default.DefaultBool(t.Context(), defaults.BoolRequest{}, &resp)
+	if !resp.PlanValue.Equal(types.BoolValue(false)) {
+		t.Errorf("merge default = %v, want false", resp.PlanValue)
+	}
+}
+
+// With merge, keys set outside Terraform survive a write, and the write-only
+// value is posted but never stored in state; without merge the posted body is
+// the configuration and the write-only value alone.
+func TestUnitPluginConfigurationMergeKeepsOutsideKeys(t *testing.T) {
+	ctx := t.Context()
+	stored := `{"Server":"https://musicbrainz.org","RateLimit":1,"Outside":{"Keep":true}}`
+	var posted string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = io.WriteString(w, stored)
+		case http.MethodPost:
+			b, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+			posted, stored = string(b), string(b)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	r := &PluginConfigurationResource{client: client.NewClient(srv.URL, "k")}
+	s := schemaOf(r)
+	model := func(merge bool, wo types.String) PluginConfigurationResourceModel {
+		return PluginConfigurationResourceModel{
+			ID: types.StringUnknown(), PluginID: types.StringValue("mb"), Configuration: jsontypes.NewNormalizedValue(`{"RateLimit":2}`),
+			Merge: types.BoolValue(merge), ConfigurationWO: wo, ConfigurationWOVersion: types.Int64Value(1),
+		}
+	}
+	const secret = `{"Token":"s3cr3t"}`
+	equalJSON := func(got, want string) bool {
+		g, err := normalizeJSON(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, _ := normalizeJSON(want)
+		return g == w
+	}
+
+	created := resource.CreateResponse{State: tfsdk.State{Schema: s, Raw: tftypes.NewValue(s.Type().TerraformType(ctx), nil)}}
+	r.Create(ctx, resource.CreateRequest{
+		Config: tfsdk.Config{Schema: s, Raw: pluginConfigurationRaw(t, s, model(true, types.StringValue(secret)))},
+		Plan:   tfsdk.Plan{Schema: s, Raw: pluginConfigurationRaw(t, s, model(true, types.StringNull()))},
+	}, &created)
+	if created.Diagnostics.HasError() {
+		t.Fatal(created.Diagnostics)
+	}
+	if want := `{"Server":"https://musicbrainz.org","RateLimit":2,"Outside":{"Keep":true},"Token":"s3cr3t"}`; !equalJSON(posted, want) {
+		t.Errorf("posted %s, want %s", posted, want)
+	}
+	var got PluginConfigurationResourceModel
+	if d := created.State.Get(ctx, &got); d.HasError() {
+		t.Fatal(d)
+	}
+	if !equalJSON(got.Configuration.ValueString(), `{"RateLimit":2}`) || !got.Merge.ValueBool() {
+		t.Errorf("state configuration_json = %s, merge = %v; want {\"RateLimit\":2} and true", got.Configuration.ValueString(), got.Merge)
+	}
+	if strings.Contains(fmt.Sprint(created.State.Raw), "s3cr3t") {
+		t.Errorf("state holds the write-only value: %v", created.State.Raw)
+	}
+
+	updated := resource.UpdateResponse{State: created.State}
+	r.Update(ctx, resource.UpdateRequest{
+		Config: tfsdk.Config{Schema: s, Raw: pluginConfigurationRaw(t, s, model(false, types.StringValue(secret)))},
+		Plan:   tfsdk.Plan{Schema: s, Raw: pluginConfigurationRaw(t, s, model(false, types.StringNull()))},
+		State:  created.State,
+	}, &updated)
+	if updated.Diagnostics.HasError() {
+		t.Fatal(updated.Diagnostics)
+	}
+	if want := `{"RateLimit":2,"Token":"s3cr3t"}`; !equalJSON(posted, want) {
+		t.Errorf("posted %s, want %s", posted, want)
+	}
+	if strings.Contains(fmt.Sprint(updated.State.Raw), "s3cr3t") {
+		t.Errorf("state holds the write-only value: %v", updated.State.Raw)
 	}
 }
