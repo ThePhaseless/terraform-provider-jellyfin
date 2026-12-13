@@ -264,7 +264,8 @@ func servedObject(ctx context.Context, doc map[string]json.RawMessage, keyPath [
 }
 
 func put(ctx context.Context, doc map[string]json.RawMessage, keyPath []string, raw json.RawMessage) diag.Diagnostics {
-	if len(keyPath) == 0 {
+	// gosec 2.16's G602 misses the bound an == 0 guard sets; < 1 is the same check it does see.
+	if len(keyPath) < 1 {
 		return diag.Diagnostics{diag.NewErrorDiagnostic("Missing Jellyfin key", "A value has no key to write to. This is a bug in the provider.")}
 	}
 	key := keyPath[0]
