@@ -53,6 +53,7 @@ resource "jellyfin_security_plugin_configuration" "example" {
     scopes                          = ["openid", "profile", "email", "groups"]
     admin_groups                    = ["jellyfin-admins"]
     link_existing_users_by_username = true
+    auto_redirect                   = true
   }]
 
   # Write-only (Terraform 1.11+): the secret never reaches state. Bump the
@@ -83,12 +84,15 @@ variable "oidc_client_secret" {
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
+- `accept_code_after_password` (Boolean) Accept the current authenticator code typed right after the password, with no space ("MyPassword123456"), when an app signs in with a password, for apps that cannot show the 2FA challenge. The code then travels with the password through the app. Requires plugin 2.7.0 or later.
+- `accept_sign_in_code_alone` (Boolean) With send_sign_in_code_to_apps on, accept the sign-in code alone in place of the password on the second attempt, once, and only from the same account, device, app, password and client address. The security score counts it as an open escape hatch. Requires plugin 2.7.0 or later.
 - `allow_admin_password_login` (Boolean) Allow password login for administrators.
 - `allow_app_passwords_when_password_login_disabled` (Boolean) While disable_password_login is on, still let users sign in with one of their app passwords, never the account password, for native apps that ask for a password. An app password keeps working after the identity provider stops letting its user in, until it is revoked. Requires plugin 2.6.4 or later.
 - `allow_indefinite_trust` (Boolean) Allow indefinite trust for devices.
 - `allow_password_login_on_lan` (Boolean) Allow password login on LAN.
 - `allow_private_notification_targets` (Boolean) Allow private network notification targets.
 - `app_password_refused_clients` (List of String) Client names, matched case-insensitively, that may not sign in with an app password, on top of the always-refused Jellyfin Web. Do not list clients that cannot show the 2FA challenge, or their users lose their only way in. Requires plugin 2.6.5 or later.
+- `apply_branding_css` (Boolean) Also give the plugin's standalone pages (sign-in, challenge, setup, pairing confirmation, password reset and set password) the server's custom CSS from the Branding dashboard. CSS written for Jellyfin's own pages can then style elements such as body, input or button on these pages too. Requires plugin 2.8.0 or later.
 - `audit_log_max_entries` (Number) Max audit log entries.
 - `bare_device_id_bypass_enabled` (Boolean) Enable bypass for bare device IDs.
 - `block_empty_password_login` (Boolean) Block login for users with empty passwords.
@@ -105,6 +109,7 @@ variable "oidc_client_secret" {
 - `enrollment_deadline` (String) 2FA enrollment deadline as an ISO 8601 date-time, e.g. `2030-01-01T00:00:00Z`, or an empty string for none, which clears a deadline set before.
 - `exempt_administrators_from_lockout` (Boolean) Exempt administrators from lockout.
 - `geo_ip_asn_db_path` (String) Path to GeoIP ASN database.
+- `geo_ip_auto_update` (Boolean) Download DB-IP's free Lite GeoIP databases into the plugin's data folder instead of reading geo_ip_asn_db_path, geo_ip_country_db_path and geo_ip_city_db_path, which are kept but not read while this is on. The download runs at startup, every 24 hours and right after this is turned on. Requires plugin 2.8.0 or later.
 - `geo_ip_city_db_path` (String) Path to GeoIP city database.
 - `geo_ip_country_db_path` (String) Path to GeoIP country database.
 - `geo_protection_handled_externally` (Boolean) Geographic checks are done outside the plugin (a WAF, CrowdSec, a firewall): the security score leaves impossible-travel detection out while it is off or has no city database, instead of counting it as failed. Turns no detector on or off. Requires plugin 2.6.4 or later.
@@ -112,6 +117,14 @@ variable "oidc_client_secret" {
 - `gotify_app_token_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Write-only form of `gotify_app_token`, never stored in plan or state. Sent on create and whenever `gotify_app_token_wo_version` changes; otherwise the plugin keeps what it has. An empty string clears it. Terraform cannot read the stored value back, so it does not see a change made outside Terraform. Requires Terraform 1.11 or later and JellyfinSecurity 2.6.5 or later.
 - `gotify_app_token_wo_version` (Number) Change this to send `gotify_app_token_wo` again, for example after rotating the secret.
 - `gotify_url` (String) Gotify notification URL.
+- `header_sign_in_allow_admins` (Boolean) Let administrator accounts sign in through the header. Off, a misconfigured proxy cannot hand out administration. Requires plugin 2.7.0 or later.
+- `header_sign_in_allowed_groups` (List of String) Groups, matched case-insensitively, of which a user signing in through the header must be in at least one; empty allows any. Groups grant nothing else. Requires plugin 2.7.0 or later.
+- `header_sign_in_bypass_plugin_two_fa` (Boolean) Skip the plugin's 2FA for header sign-ins, as the proxy already authenticated the user. The plugin defaults to on. Requires plugin 2.7.0 or later.
+- `header_sign_in_email_domains` (List of String) Email domains: when the header holds an email address in one of them, the part before the @ is also tried as the Jellyfin username. Empty tries only the header value itself. Requires plugin 2.7.0 or later.
+- `header_sign_in_enabled` (Boolean) Sign in the user that a trusted reverse proxy names in header_sign_in_user_header. The proxy is trusted by its own TCP address, matched against header_sign_in_proxy_cidrs only, never against trusted_proxy_cidrs or X-Forwarded-For. Requires plugin 2.7.0 or later.
+- `header_sign_in_groups_header` (String) Header with comma-separated group names, e.g. `X-NetBird-Groups`; read only for header_sign_in_allowed_groups. Requires plugin 2.7.0 or later.
+- `header_sign_in_proxy_cidrs` (List of String) Addresses of the reverse proxy itself. An empty list, or an entry broader than /8 (IPv4) or /16 (IPv6), trusts nothing. Requires plugin 2.7.0 or later.
+- `header_sign_in_user_header` (String) Header that carries the user, e.g. `X-NetBird-User` or `Remote-User`. Empty keeps header sign-in inert. Requires plugin 2.7.0 or later.
 - `hibp_enabled` (Boolean) Enable Have I Been Pwned password check.
 - `hide_builtin_forgot_password` (Boolean) Hide the built-in forgot password link.
 - `hide_builtin_passkey_button` (Boolean) Hide the built-in passkey login button.
@@ -150,6 +163,7 @@ variable "oidc_client_secret" {
 - `onboarding_password_require_uppercase` (Boolean) Require uppercase in onboarding passwords.
 - `pair_device_on_second_screen_approval` (Boolean) Remember a device signed in through a second-screen approval (OIDC device flow or Quick Connect) in the user's paired devices. Requires plugin 2.6.3 or later.
 - `pairing_code_ttl_seconds` (Number) Pairing code time-to-live in seconds.
+- `passkeys_enabled` (Boolean) Whether passkeys can be used on this server. Off, the server refuses passkey registration and sign-in and a stored passkey no longer counts as a factor; stored passkeys are kept for when it is turned back on. The plugin refuses to turn it off, failing the apply, while a user would be left with no other way to answer the sign-in challenge. Unlike hide_builtin_passkey_button, the server enforces it. The plugin defaults to on. Requires plugin 2.8.0 or later.
 - `password_login_exempt_cidrs` (List of String) CIDR ranges exempt from password login disable.
 - `pre_verify_window_seconds` (Number) Pre-verify window in seconds.
 - `public_base_url` (String) Public base URL of the server, used for OIDC redirect URIs, pairing QR codes and password reset links. Empty uses the request host. Requires plugin 2.6.3 or later.
@@ -157,6 +171,7 @@ variable "oidc_client_secret" {
 - `require_challenge_ip_match` (Boolean) Require challenge token IP to match request IP.
 - `require_two_factor_to_disable` (Boolean) Require 2FA to disable the plugin.
 - `self_service_step_up_mode` (String) Self-service step-up mode: Off, UserChoice, or Forced.
+- `send_sign_in_code_to_apps` (Boolean) When an app that cannot show the 2FA challenge signs in with the right password, also send an 8-digit sign-in code to the account's email address and linked Telegram chat; the user signs in again with the password followed by the code. Needs email_otp_enabled. Requires plugin 2.7.0 or later.
 - `smtp_from_address` (String) SMTP from address.
 - `smtp_from_name` (String) SMTP from name.
 - `smtp_host` (String) SMTP server host.
@@ -209,6 +224,7 @@ Optional:
 - `allowed_groups` (List of String) Groups allowed to log in (comma-delimited on wire).
 - `apply_role_library_access` (Boolean) Apply role-based library access.
 - `auto_create_users` (Boolean) Auto-create users on first login.
+- `auto_redirect` (Boolean) Send Jellyfin's login page in a web browser straight to this provider's sign-in, without a click. Needs show_login_button; the Jellyfin apps keep the button, and opening the login page with `?oidcAuto=0` skips the redirect. If several providers set it, the first in the list wins. Requires plugin 2.7.0 or later.
 - `button_icon_url` (String) Login button icon URL.
 - `button_text` (String) Login button text.
 - `bypass_plugin_two_fa` (Boolean) Bypass plugin 2FA for this provider.

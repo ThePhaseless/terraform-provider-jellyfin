@@ -38,6 +38,7 @@ resource "jellyfin_security_plugin_configuration" "example" {
     scopes                          = ["openid", "profile", "email", "groups"]
     admin_groups                    = ["jellyfin-admins"]
     link_existing_users_by_username = true
+    auto_redirect                   = true
   }]
 
   # Write-only (Terraform 1.11+): the secret never reaches state. Bump the
