@@ -21,7 +21,7 @@ project {
     # GoReleaser tooling configuration
     ".goreleaser.yml",
 
-    # Local patched copywrite tool source
-    "tools/copywrite-patched/**",
+    # Agent plans quote headers inside code blocks, which the holder update rewrites
+    "docs/superpowers/**",
   ]
 }

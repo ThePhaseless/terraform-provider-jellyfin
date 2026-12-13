@@ -36,21 +36,6 @@
   ],
   "packageRules": [
     {
-      // A patched fork of hashicorp/copywrite. Following its dependencies past
-      // upstream's majors only widens the diff it carries.
-      "matchFileNames": ["tools/copywrite-patched/**"],
-      "matchUpdateTypes": ["major"],
-      "enabled": false
-    },
-    {
-      // gomodTidyAll rewrites tools/go.mod when the fork changes. On a branch
-      // that also updates tools/go.mod, one pass's go.mod lands beside the
-      // other's go.sum and `make generate` fails on the missing sums.
-      "matchFileNames": ["tools/copywrite-patched/**"],
-      "additionalBranchPrefix": "copywrite-patched-",
-      "commitMessageSuffix": "in the copywrite fork"
-    },
-    {
       // Majors automerge too: schema-check.yaml fails the PR when the plugin's
       // public config properties change. The manifest lists each release twice,
       // .0 for the Jellyfin 10.11 ABI and .1 for 12.x, which CI runs.

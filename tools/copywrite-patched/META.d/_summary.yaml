@@ -1,8 +1,0 @@
-schema: 1.1
-partition: internal-platform
-category: tooling
-summary:
-  owner: team-productivity-systems-and-services
-  description: |
-    Utility for managing copyright headers and license files across repos
-  visibility: external
