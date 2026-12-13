@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `jellyfin_plugin_configuration`: `merge`. When true, each write reads the plugin's configuration, sets the keys `configuration_json` names on it object by object (lists are replaced whole) and posts the result, so keys set outside Terraform survive. It defaults to false, which keeps today's behaviour.
+- `jellyfin_plugin_configuration`: `configuration_json_wo` and `configuration_json_wo_version` (Terraform 1.11+). A write-only JSON object, merged into `configuration_json` on every write and never stored in plan or state, for secrets such as an SSO-Auth `OidSecret`. It may add keys at any depth. Where it names a key `configuration_json` also sets, both values must be objects and both spellings must match in letter case.
+
 ## [0.9.0] - 2026-11-04
 
 ### Changed

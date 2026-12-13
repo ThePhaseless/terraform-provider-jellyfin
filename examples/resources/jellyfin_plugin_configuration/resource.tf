@@ -1,5 +1,7 @@
-# Configure any plugin using raw JSON. Jellyfin replaces the plugin's whole
-# configuration with it, so a key left out takes the plugin's default.
+# Configure any plugin using raw JSON. With merge = true, keys left out of
+# configuration_json keep their server values, so settings made on the plugin's
+# page survive. The client secret goes through the write-only
+# configuration_json_wo, so it never lands in plan or state.
 # This example configures the SSO-Auth plugin, whose OIDC and SAML providers
 # are maps keyed by provider name.
 resource "jellyfin_plugin_repository" "sso" {
@@ -24,12 +26,12 @@ resource "jellyfin_plugin_configuration" "sso_auth" {
   plugin_id  = jellyfin_plugin.sso_auth.id
   depends_on = [jellyfin_restart.sso_auth]
 
+  merge = true
+
   configuration_json = jsonencode({
-    SamlConfigs = {}
     OidConfigs = {
       authelia = {
         OidClientId       = "jellyfin"
-        OidSecret         = "your-secret"
         OidEndpoint       = "https://auth.example.com"
         Enabled           = true
         EnableAllFolders  = true
@@ -40,4 +42,15 @@ resource "jellyfin_plugin_configuration" "sso_auth" {
       }
     }
   })
+
+  configuration_json_wo = jsonencode({
+    OidConfigs = { authelia = { OidSecret = var.oidc_client_secret } }
+  })
+  configuration_json_wo_version = 1
+}
+
+variable "oidc_client_secret" {
+  type      = string
+  sensitive = true
+  ephemeral = true
 }

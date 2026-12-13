@@ -13,8 +13,10 @@ Manages plugin configuration in Jellyfin. Configuration is passed as a JSON stri
 ## Example Usage
 
 ```terraform
-# Configure any plugin using raw JSON. Jellyfin replaces the plugin's whole
-# configuration with it, so a key left out takes the plugin's default.
+# Configure any plugin using raw JSON. With merge = true, keys left out of
+# configuration_json keep their server values, so settings made on the plugin's
+# page survive. The client secret goes through the write-only
+# configuration_json_wo, so it never lands in plan or state.
 # This example configures the SSO-Auth plugin, whose OIDC and SAML providers
 # are maps keyed by provider name.
 resource "jellyfin_plugin_repository" "sso" {
@@ -39,12 +41,12 @@ resource "jellyfin_plugin_configuration" "sso_auth" {
   plugin_id  = jellyfin_plugin.sso_auth.id
   depends_on = [jellyfin_restart.sso_auth]
 
+  merge = true
+
   configuration_json = jsonencode({
-    SamlConfigs = {}
     OidConfigs = {
       authelia = {
         OidClientId       = "jellyfin"
-        OidSecret         = "your-secret"
         OidEndpoint       = "https://auth.example.com"
         Enabled           = true
         EnableAllFolders  = true
@@ -55,6 +57,17 @@ resource "jellyfin_plugin_configuration" "sso_auth" {
       }
     }
   })
+
+  configuration_json_wo = jsonencode({
+    OidConfigs = { authelia = { OidSecret = var.oidc_client_secret } }
+  })
+  configuration_json_wo_version = 1
+}
+
+variable "oidc_client_secret" {
+  type      = string
+  sensitive = true
+  ephemeral = true
 }
 ```
 
@@ -63,8 +76,16 @@ resource "jellyfin_plugin_configuration" "sso_auth" {
 
 ### Required
 
-- `configuration_json` (String) The plugin configuration as a JSON string. For SSO-Auth, this would include SAML/OIDC configuration. This allows universal configuration of any plugin. Jellyfin replaces the plugin's whole configuration with it, so a key it leaves out takes the plugin's default, and only the keys it names are compared with what the server holds: a key added outside Terraform, such as an SSO provider added on the plugin's page, plans no change, and the next update removes it. An import reads every key.
+- `configuration_json` (String) The plugin configuration as a JSON string. For SSO-Auth, this would include SAML/OIDC configuration. This allows universal configuration of any plugin. Only the keys it names are compared with what the server holds, so a key added outside Terraform, such as an SSO provider added on the plugin's page, plans no change. Without `merge`, Jellyfin replaces the plugin's whole configuration with it, so a key it leaves out takes the plugin's default and the next update removes keys added outside Terraform; with `merge` they survive. It must be a JSON object when `merge` or `configuration_json_wo` is set. An import reads every key, including any secret the plugin serves.
 - `plugin_id` (String) The plugin ID (GUID), with or without dashes. Both spellings name the same plugin, so switching between them plans no change.
+
+### Optional
+
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
+- `configuration_json_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Write-only JSON object merged into `configuration_json`, object by object, on every create and update, and never stored in plan or state. Use it for secrets such as an SSO-Auth `OidSecret`. It may add keys at any depth, including inside an object `configuration_json` sets, but where both name a key both must hold objects, and it may not name a key `configuration_json` sets in another letter case, as Jellyfin reads keys in any case. Change `configuration_json_wo_version` to apply a new value; otherwise it is sent again with the next change. Terraform cannot read the stored value back, so it does not see a change made outside Terraform. Requires Terraform 1.11 or later.
+- `configuration_json_wo_version` (Number) Change this to send `configuration_json_wo` again, for example after rotating the secret.
+- `merge` (Boolean) When true, each create and update reads the plugin's configuration, sets the keys `configuration_json` (and `configuration_json_wo`) name on it object by object, and posts the result, so keys set outside Terraform survive. Lists are replaced whole. A key removed from `configuration_json`, or an empty object, leaves the server's value as it is. Defaults to false: Jellyfin replaces the whole configuration with `configuration_json`.
 
 ### Read-Only
 
