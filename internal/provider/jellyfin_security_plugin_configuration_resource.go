@@ -142,6 +142,20 @@ type JellyfinSecurityPluginConfigurationResourceModel struct {
 	TelegramChatID                             types.String `tfsdk:"telegram_chat_id"`
 	WelcomeEmailEnabled                        types.Bool   `tfsdk:"welcome_email_enabled"`
 	AppPasswordRefusedClients                  types.List   `tfsdk:"app_password_refused_clients"`
+	AcceptCodeAfterPassword                    types.Bool   `tfsdk:"accept_code_after_password"`
+	AcceptSignInCodeAlone                      types.Bool   `tfsdk:"accept_sign_in_code_alone"`
+	SendSignInCodeToApps                       types.Bool   `tfsdk:"send_sign_in_code_to_apps"`
+	HeaderSignInEnabled                        types.Bool   `tfsdk:"header_sign_in_enabled"`
+	HeaderSignInUserHeader                     types.String `tfsdk:"header_sign_in_user_header"`
+	HeaderSignInGroupsHeader                   types.String `tfsdk:"header_sign_in_groups_header"`
+	HeaderSignInAllowedGroups                  types.List   `tfsdk:"header_sign_in_allowed_groups"`
+	HeaderSignInProxyCidrs                     types.List   `tfsdk:"header_sign_in_proxy_cidrs"`
+	HeaderSignInEmailDomains                   types.List   `tfsdk:"header_sign_in_email_domains"`
+	HeaderSignInBypassPluginTwoFa              types.Bool   `tfsdk:"header_sign_in_bypass_plugin_two_fa"`
+	HeaderSignInAllowAdmins                    types.Bool   `tfsdk:"header_sign_in_allow_admins"`
+	ApplyBrandingCSS                           types.Bool   `tfsdk:"apply_branding_css"`
+	GeoIPAutoUpdate                            types.Bool   `tfsdk:"geo_ip_auto_update"`
+	PasskeysEnabled                            types.Bool   `tfsdk:"passkeys_enabled"`
 	SMTPPasswordWO                             types.String `tfsdk:"smtp_password_wo"`
 	SMTPPasswordWOVersion                      types.Int64  `tfsdk:"smtp_password_wo_version"`
 	NtfyTokenWO                                types.String `tfsdk:"ntfy_token_wo"`
@@ -175,7 +189,7 @@ var securityPluginWire = sync.OnceValues(func() (*wire.Binding, error) {
 		wire.ReadMissingAs("enrollment_deadline", types.StringValue("")),
 	}
 	opts = append(opts, securityPluginSecretOptions()...)
-	for attrPath, sep := range oidcDelimited {
+	for attrPath, sep := range securityPluginDelimited {
 		opts = append(opts, wire.Delimited(attrPath, sep))
 	}
 	omittedWhenFalse := []string{
@@ -189,9 +203,11 @@ var securityPluginWire = sync.OnceValues(func() (*wire.Binding, error) {
 	return wire.Bind(schemaOf(&JellyfinSecurityPluginConfigurationResource{}), "JellyfinSecurity", opts...)
 })
 
-// oidcDelimited maps each list attribute of an OIDC provider that the plugin
-// stores as one string to the separator it joins the values with.
-var oidcDelimited = map[string]string{
+// securityPluginDelimited maps each list attribute that the plugin stores as
+// one string to the separator it joins the values with.
+var securityPluginDelimited = map[string]string{
+	"header_sign_in_allowed_groups":                    ",",
+	"header_sign_in_email_domains":                     ",",
 	"oidc_providers.scopes":                            " ",
 	"oidc_providers.acr_values":                        " ",
 	"oidc_providers.allowed_groups":                    ",",
@@ -203,7 +219,7 @@ var oidcDelimited = map[string]string{
 // delimitedValues rejects values that would read back as other values once
 // joined with sep: one holding sep splits in two, and an empty one vanishes.
 func delimitedValues(a schema.ListAttribute, attrPath string) schema.ListAttribute {
-	sep := oidcDelimited[attrPath]
+	sep := securityPluginDelimited[attrPath]
 	name := map[string]string{" ": "a space", ",": "a comma"}[sep]
 	a.Validators = append(a.Validators, listvalidator.ValueStringsAre(
 		stringvalidator.LengthAtLeast(1),
@@ -389,6 +405,20 @@ func (r *JellyfinSecurityPluginConfigurationResource) Schema(_ context.Context, 
 			"telegram_chat_id":                                 optionalString("Telegram chat that receives security alerts: a user or group ID (group and channel IDs are negative) or a public channel's @username. Requires plugin 2.6.4 or later."),
 			"welcome_email_enabled":                            optionalBool("Send a one-off welcome email the first time a user registers or changes their MFA email address, which also catches a mistyped address. Does nothing unless SMTP is configured. The plugin defaults to on. Requires plugin 2.6.5 or later."),
 			"app_password_refused_clients":                     optionalStringList("Client names, matched case-insensitively, that may not sign in with an app password, on top of the always-refused Jellyfin Web. Do not list clients that cannot show the 2FA challenge, or their users lose their only way in. Requires plugin 2.6.5 or later."),
+			"accept_code_after_password":                       optionalBool("Accept the current authenticator code typed right after the password, with no space (\"MyPassword123456\"), when an app signs in with a password, for apps that cannot show the 2FA challenge. The code then travels with the password through the app. Requires plugin 2.7.0 or later."),
+			"send_sign_in_code_to_apps":                        optionalBool("When an app that cannot show the 2FA challenge signs in with the right password, also send an 8-digit sign-in code to the account's email address and linked Telegram chat; the user signs in again with the password followed by the code. Needs email_otp_enabled. Requires plugin 2.7.0 or later."),
+			"accept_sign_in_code_alone":                        optionalBool("With send_sign_in_code_to_apps on, accept the sign-in code alone in place of the password on the second attempt, once, and only from the same account, device, app, password and client address. The security score counts it as an open escape hatch. Requires plugin 2.7.0 or later."),
+			"header_sign_in_enabled":                           optionalBool("Sign in the user that a trusted reverse proxy names in header_sign_in_user_header. The proxy is trusted by its own TCP address, matched against header_sign_in_proxy_cidrs only, never against trusted_proxy_cidrs or X-Forwarded-For. Requires plugin 2.7.0 or later."),
+			"header_sign_in_user_header":                       optionalString("Header that carries the user, e.g. `X-NetBird-User` or `Remote-User`. Empty keeps header sign-in inert. Requires plugin 2.7.0 or later."),
+			"header_sign_in_groups_header":                     optionalString("Header with comma-separated group names, e.g. `X-NetBird-Groups`; read only for header_sign_in_allowed_groups. Requires plugin 2.7.0 or later."),
+			"header_sign_in_allowed_groups":                    delimitedValues(optionalStringList("Groups, matched case-insensitively, of which a user signing in through the header must be in at least one; empty allows any. Groups grant nothing else. Requires plugin 2.7.0 or later."), "header_sign_in_allowed_groups"),
+			"header_sign_in_proxy_cidrs":                       optionalStringList("Addresses of the reverse proxy itself. An empty list, or an entry broader than /8 (IPv4) or /16 (IPv6), trusts nothing. Requires plugin 2.7.0 or later."),
+			"header_sign_in_email_domains":                     delimitedValues(optionalStringList("Email domains: when the header holds an email address in one of them, the part before the @ is also tried as the Jellyfin username. Empty tries only the header value itself. Requires plugin 2.7.0 or later."), "header_sign_in_email_domains"),
+			"header_sign_in_bypass_plugin_two_fa":              optionalBool("Skip the plugin's 2FA for header sign-ins, as the proxy already authenticated the user. The plugin defaults to on. Requires plugin 2.7.0 or later."),
+			"header_sign_in_allow_admins":                      optionalBool("Let administrator accounts sign in through the header. Off, a misconfigured proxy cannot hand out administration. Requires plugin 2.7.0 or later."),
+			"apply_branding_css":                               optionalBool("Also give the plugin's standalone pages (sign-in, challenge, setup, pairing confirmation, password reset and set password) the server's custom CSS from the Branding dashboard. CSS written for Jellyfin's own pages can then style elements such as body, input or button on these pages too. Requires plugin 2.8.0 or later."),
+			"geo_ip_auto_update":                               optionalBool("Download DB-IP's free Lite GeoIP databases into the plugin's data folder instead of reading geo_ip_asn_db_path, geo_ip_country_db_path and geo_ip_city_db_path, which are kept but not read while this is on. The download runs at startup, every 24 hours and right after this is turned on. Requires plugin 2.8.0 or later."),
+			"passkeys_enabled":                                 optionalBool("Whether passkeys can be used on this server. Off, the server refuses passkey registration and sign-in and a stored passkey no longer counts as a factor; stored passkeys are kept for when it is turned back on. The plugin refuses to turn it off, failing the apply, while a user would be left with no other way to answer the sign-in challenge. Unlike hide_builtin_passkey_button, the server enforces it. The plugin defaults to on. Requires plugin 2.8.0 or later."),
 		},
 	}
 	addSecurityPluginWriteOnly(resp.Schema.Attributes)
@@ -447,6 +477,7 @@ func oidcProviderAttributes(
 		"link_existing_users_by_username":  optionalBool("Link an unlinked identity to an existing non-administrator user with the same username."),
 		"rp_initiated_logout_enabled":      optionalBool("End the provider session on Jellyfin sign-out (OIDC RP-Initiated Logout)."),
 		"rp_initiated_logout_redirect_uri": optionalString("Absolute https post_logout_redirect_uri; must be registered at the IdP."),
+		"auto_redirect":                    optionalBool("Send Jellyfin's login page in a web browser straight to this provider's sign-in, without a click. Needs show_login_button; the Jellyfin apps keep the button, and opening the login page with `?oidcAuto=0` skips the redirect. If several providers set it, the first in the list wins. Requires plugin 2.7.0 or later."),
 		"created_at": schema.StringAttribute{
 			Description:         "Creation timestamp (server-managed).",
 			MarkdownDescription: "Creation timestamp (server-managed).",

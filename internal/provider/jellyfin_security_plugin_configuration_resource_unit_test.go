@@ -216,6 +216,70 @@ func TestUnitJellyfinSecurityPlugin265FieldsRoundTrip(t *testing.T) {
 	}
 }
 
+// The keys JellyfinSecurity 2.7.0 and 2.8.0 added, served with values other
+// than the plugin's defaults, read and write back unchanged.
+func TestUnitJellyfinSecurityPlugin281FieldsRoundTrip(t *testing.T) {
+	ctx := t.Context()
+	b := mustWire(t, securityPluginWire)
+	served := map[string]json.RawMessage{
+		"AcceptCodeAfterPassword":       json.RawMessage(`true`),
+		"AcceptSignInCodeAlone":         json.RawMessage(`true`),
+		"SendSignInCodeToApps":          json.RawMessage(`true`),
+		"HeaderSignInEnabled":           json.RawMessage(`true`),
+		"HeaderSignInUserHeader":        json.RawMessage(`"X-NetBird-User"`),
+		"HeaderSignInGroupsHeader":      json.RawMessage(`"X-NetBird-Groups"`),
+		"HeaderSignInAllowedGroups":     json.RawMessage(`"media,admins"`),
+		"HeaderSignInProxyCidrs":        json.RawMessage(`["10.1.0.5/32"]`),
+		"HeaderSignInEmailDomains":      json.RawMessage(`"example.com"`),
+		"HeaderSignInBypassPluginTwoFa": json.RawMessage(`false`),
+		"HeaderSignInAllowAdmins":       json.RawMessage(`true`),
+		"ApplyBrandingCss":              json.RawMessage(`true`),
+		"GeoIpAutoUpdate":               json.RawMessage(`true`),
+		"PasskeysEnabled":               json.RawMessage(`false`),
+		"OidcProviders":                 json.RawMessage(`[{"Id":"idp","AutoRedirect":true}]`),
+	}
+	fixture, err := json.Marshal(served)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data := readWire[JellyfinSecurityPluginConfigurationResourceModel](t, b, string(fixture))
+
+	if got := data.HeaderSignInAllowedGroups.String(); got != `["media","admins"]` {
+		t.Errorf("header_sign_in_allowed_groups = %s", got)
+	}
+	if data.HeaderSignInBypassPluginTwoFa.IsNull() || data.HeaderSignInBypassPluginTwoFa.ValueBool() {
+		t.Errorf("header_sign_in_bypass_plugin_two_fa = %v, want false", data.HeaderSignInBypassPluginTwoFa)
+	}
+	if data.PasskeysEnabled.IsNull() || data.PasskeysEnabled.ValueBool() {
+		t.Errorf("passkeys_enabled = %v, want false", data.PasskeysEnabled)
+	}
+	var providers []OidcProviderModel
+	if d := data.OidcProviders.ElementsAs(ctx, &providers, false); d.HasError() {
+		t.Fatalf("oidc_providers: %v", d.Errors())
+	}
+	if len(providers) != 1 || !providers[0].AutoRedirect.ValueBool() {
+		t.Errorf("oidc_providers = %+v, want one provider with auto_redirect", providers)
+	}
+
+	base := writeWire(t, b, &data)
+	for key, want := range served {
+		if key == "OidcProviders" {
+			continue
+		}
+		if got := string(base[key]); got != string(want) {
+			t.Errorf("%s = %s, want %s", key, got, want)
+		}
+	}
+	var written []map[string]json.RawMessage
+	if err := json.Unmarshal(base["OidcProviders"], &written); err != nil {
+		t.Fatalf("OidcProviders: %v", err)
+	}
+	if len(written) != 1 || string(written[0]["AutoRedirect"]) != "true" {
+		t.Errorf("OidcProviders = %s, want AutoRedirect true", base["OidcProviders"])
+	}
+}
+
 func TestUnitKeepSameInstant(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -864,8 +928,13 @@ func TestUnitSecurityPluginDelimitedListsRejectWhatTheJoinChanges(t *testing.T) 
 		{"scopes", []string{""}, true},
 		{"allowed_groups", []string{"a b", "c"}, false},
 		{"allowed_groups", []string{"a,b"}, true},
+		{"header_sign_in_allowed_groups", []string{"a,b"}, true},
+		{"header_sign_in_email_domains", []string{"example.com"}, false},
 	} {
 		a, ok := providers.NestedObject.Attributes[test.attr].(rschema.ListAttribute)
+		if !ok {
+			a, ok = s.Attributes[test.attr].(rschema.ListAttribute)
+		}
 		if !ok {
 			t.Fatalf("%s is not a list", test.attr)
 		}
@@ -921,6 +990,7 @@ type OidcProviderModel struct {
 	ForcePasswordSetup           types.Bool   `tfsdk:"force_password_setup"`
 	RpInitiatedLogoutEnabled     types.Bool   `tfsdk:"rp_initiated_logout_enabled"`
 	RpInitiatedLogoutRedirectURI types.String `tfsdk:"rp_initiated_logout_redirect_uri"`
+	AutoRedirect                 types.Bool   `tfsdk:"auto_redirect"`
 	CreatedAt                    types.String `tfsdk:"created_at"`
 }
 
