@@ -74,3 +74,53 @@ func TestAPIKeyResourceAppNameDefaultsToTerraform(t *testing.T) {
 		t.Errorf("default app_name = %v, want Terraform", resp.PlanValue)
 	}
 }
+
+func TestAPIKeyResourceStoreAccessTokenDefaultsToTrue(t *testing.T) {
+	t.Parallel()
+
+	s := schemaOf(&APIKeyResource{})
+	attr, ok := s.Attributes["store_access_token"].(rschema.BoolAttribute)
+	if !ok {
+		t.Fatalf("store_access_token attribute type = %T, want schema.BoolAttribute", s.Attributes["store_access_token"])
+	}
+	if !attr.Optional || !attr.Computed {
+		t.Errorf("store_access_token optional %t, computed %t; want both", attr.Optional, attr.Computed)
+	}
+
+	var resp defaults.BoolResponse
+	attr.Default.DefaultBool(t.Context(), defaults.BoolRequest{}, &resp)
+	if !resp.PlanValue.ValueBool() {
+		t.Errorf("default store_access_token = %v, want true", resp.PlanValue)
+	}
+}
+
+// The hash reveals nothing of the token, so users can put it in for_each and outputs.
+func TestAPIKeyResourceAccessTokenSHA256IsNotSensitive(t *testing.T) {
+	t.Parallel()
+
+	s := schemaOf(&APIKeyResource{})
+	attr, ok := s.Attributes["access_token_sha256"].(rschema.StringAttribute)
+	if !ok {
+		t.Fatalf("access_token_sha256 attribute type = %T, want schema.StringAttribute", s.Attributes["access_token_sha256"])
+	}
+	if !attr.Computed || attr.Sensitive {
+		t.Errorf("access_token_sha256 computed %t, sensitive %t; want computed and not sensitive", attr.Computed, attr.Sensitive)
+	}
+}
+
+// UseStateForUnknown on these would plan the old value when store_access_token
+// flips, and the new one Update returns would fail as an inconsistent result.
+func TestAPIKeyResourceTokenAndIDKeepNoStateOnPlan(t *testing.T) {
+	t.Parallel()
+
+	s := schemaOf(&APIKeyResource{})
+	for _, name := range []string{"access_token", "id"} {
+		attr, ok := s.Attributes[name].(rschema.StringAttribute)
+		if !ok {
+			t.Fatalf("%s attribute type = %T, want schema.StringAttribute", name, s.Attributes[name])
+		}
+		if len(attr.PlanModifiers) != 0 {
+			t.Errorf("%s has plan modifiers %v, want none", name, attr.PlanModifiers)
+		}
+	}
+}

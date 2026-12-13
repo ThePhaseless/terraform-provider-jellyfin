@@ -262,6 +262,12 @@ resource "jellyfin_library" "test" {
 }
 `},
 		{name: "plugin_configuration", config: testAccMusicBrainzConfigurationConfig(musicBrainzPluginID, 1)},
+		// 0.3.8 required app_name.
+		{name: "api key", config: `
+resource "jellyfin_api_key" "test" {
+  app_name = "TfAccUpgrade"
+}
+`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			testAccUpgradeFromV038(t, c.config)
