@@ -261,6 +261,7 @@ resource "jellyfin_library" "test" {
   }
 }
 `},
+		{name: "plugin_configuration", config: testAccMusicBrainzConfigurationConfig(musicBrainzPluginID, 1)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			testAccUpgradeFromV038(t, c.config)
