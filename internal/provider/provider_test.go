@@ -42,6 +42,9 @@ func TestUnitProviderSchemaValidates(t *testing.T) {
 	if _, ok := resp.ResourceSchemas["jellyfin_security_plugin_configuration"]; !ok {
 		t.Error("the provider serves no jellyfin_security_plugin_configuration schema")
 	}
+	if _, ok := resp.EphemeralResourceSchemas["jellyfin_api_key"]; !ok {
+		t.Error("the provider serves no jellyfin_api_key ephemeral resource schema")
+	}
 }
 
 func testAccPreCheck(t *testing.T) {

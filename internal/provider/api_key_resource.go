@@ -5,14 +5,17 @@ package provider
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -39,9 +42,11 @@ type APIKeyResource struct {
 
 // APIKeyResourceModel describes the resource data model.
 type APIKeyResourceModel struct {
-	ID          types.String `tfsdk:"id"`
-	AppName     types.String `tfsdk:"app_name"`
-	AccessToken types.String `tfsdk:"access_token"`
+	ID                types.String `tfsdk:"id"`
+	AppName           types.String `tfsdk:"app_name"`
+	AccessToken       types.String `tfsdk:"access_token"`
+	StoreAccessToken  types.Bool   `tfsdk:"store_access_token"`
+	AccessTokenSHA256 types.String `tfsdk:"access_token_sha256"`
 }
 
 func (r *APIKeyResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -68,22 +73,37 @@ func (r *APIKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
+			// No UseStateForUnknown: store_access_token, the only in-place change, changes this value.
 			"id": schema.StringAttribute{
-				Description:         "The API key resource identifier.",
-				MarkdownDescription: "The API key resource identifier.",
+				Description:         "The access token, or sha256:<access_token_sha256> when store_access_token is false.",
+				MarkdownDescription: "The access token, or `sha256:<access_token_sha256>` when `store_access_token` is false.",
 				Computed:            true,
 				Sensitive:           true,
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.UseStateForUnknown(),
-				},
 			},
+			// No UseStateForUnknown: store_access_token, the only in-place change, changes this value.
 			"access_token": schema.StringAttribute{
-				Description:         "The generated access token (API key). This is set by Jellyfin upon creation.",
-				MarkdownDescription: "The generated access token (API key). This is set by Jellyfin upon creation.",
+				Description:         "The generated access token (API key). Null when store_access_token is false.",
+				MarkdownDescription: "The generated access token (API key). Null when `store_access_token` is false.",
 				Computed:            true,
 				Sensitive:           true,
+			},
+			"store_access_token": schema.BoolAttribute{
+				Description: "Whether state keeps the access token. Defaults to true. Set to false to keep only " +
+					"access_token_sha256 in state and read the token with the jellyfin_api_key ephemeral resource. " +
+					"Changing it updates the key in place and keeps its token.",
+				MarkdownDescription: "Whether state keeps the access token. Defaults to `true`. Set to `false` to keep only " +
+					"`access_token_sha256` in state and read the token with the `jellyfin_api_key` ephemeral resource. " +
+					"Changing it updates the key in place and keeps its token.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(true),
+			},
+			"access_token_sha256": schema.StringAttribute{
+				Description:         "The hex SHA-256 of the access token. It identifies the key without revealing the token.",
+				MarkdownDescription: "The hex SHA-256 of the access token. It identifies the key without revealing the token.",
+				Computed:            true,
 				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.UseStateForUnknown(),
+					stringplanmodifier.UseNonNullStateForUnknown(),
 				},
 			},
 		},
@@ -129,8 +149,7 @@ func (r *APIKeyResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 
-	data.AccessToken = types.StringValue(newKey.AccessToken)
-	data.ID = types.StringValue(newKey.AccessToken)
+	data.setKey(*newKey)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
@@ -162,6 +181,59 @@ func createdAPIKey(before, after []client.APIKey, appName string) *client.APIKey
 	return nil
 }
 
+// accessTokenSHA256 returns the hex SHA-256 of token, the only identifier
+// of a key that is not secret (Jellyfin lists every key with Id 0).
+func accessTokenSHA256(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// apiKeyBySHA256 returns the key whose token hashes to hash, or nil.
+func apiKeyBySHA256(keys []client.APIKey, hash string) *client.APIKey {
+	if i := slices.IndexFunc(keys, func(k client.APIKey) bool { return accessTokenSHA256(k.AccessToken) == hash }); i >= 0 {
+		return &keys[i]
+	}
+	return nil
+}
+
+// apiKeysNamed returns the keys whose app name is name.
+func apiKeysNamed(keys []client.APIKey, name string) []*client.APIKey {
+	var named []*client.APIKey
+	for i := range keys {
+		if keys[i].AppName == name {
+			named = append(named, &keys[i])
+		}
+	}
+	return named
+}
+
+// stateSHA256 returns the hash in state, or the hash of the token in state
+// from 0.9.0 and earlier, which has none.
+func (m APIKeyResourceModel) stateSHA256() string {
+	if !m.AccessTokenSHA256.IsNull() {
+		return m.AccessTokenSHA256.ValueString()
+	}
+	return accessTokenSHA256(m.AccessToken.ValueString())
+}
+
+// setKey writes key into m; the token stays out unless store_access_token is true.
+func (m *APIKeyResourceModel) setKey(key client.APIKey) {
+	if m.StoreAccessToken.IsNull() {
+		// null in state from 0.9.0 and earlier and on import: the default.
+		m.StoreAccessToken = types.BoolValue(true)
+	}
+	hash := accessTokenSHA256(key.AccessToken)
+	m.AppName = types.StringValue(key.AppName)
+	m.AccessTokenSHA256 = types.StringValue(hash)
+	if m.StoreAccessToken.ValueBool() {
+		m.AccessToken = types.StringValue(key.AccessToken)
+		m.ID = types.StringValue(key.AccessToken)
+	} else {
+		m.AccessToken = types.StringNull()
+		m.ID = types.StringValue("sha256:" + hash)
+	}
+}
+
 func (r *APIKeyResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var data APIKeyResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
@@ -175,20 +247,40 @@ func (r *APIKeyResource) Read(ctx context.Context, req resource.ReadRequest, res
 		return
 	}
 
-	i := slices.IndexFunc(keys, func(k client.APIKey) bool { return k.AccessToken == data.AccessToken.ValueString() })
-	if i < 0 {
+	key := apiKeyBySHA256(keys, data.stateSHA256())
+	if key == nil {
 		resp.State.RemoveResource(ctx)
 		return
 	}
-	data.AppName = types.StringValue(keys[i].AppName)
-	data.ID = types.StringValue(keys[i].AccessToken)
+	data.setKey(*key)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-func (r *APIKeyResource) Update(_ context.Context, _ resource.UpdateRequest, resp *resource.UpdateResponse) {
-	// app_name requires replacement, so Update should never be called.
-	resp.Diagnostics.AddError("Unexpected Update", "API key resource does not support in-place updates.")
+// Update changes only store_access_token in place; the key and its token stay.
+func (r *APIKeyResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan, state APIKeyResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	keys, err := r.client.GetAPIKeys(ctx)
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to list API keys", err.Error())
+		return
+	}
+
+	key := apiKeyBySHA256(keys, state.stateSHA256())
+	if key == nil {
+		resp.Diagnostics.AddError("API key not found",
+			"The API key in state is no longer on the Jellyfin server. Refresh to remove it from state, then apply to create it again.")
+		return
+	}
+	plan.setKey(*key)
+
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
 func (r *APIKeyResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -198,13 +290,24 @@ func (r *APIKeyResource) Delete(ctx context.Context, req resource.DeleteRequest,
 		return
 	}
 
-	if err := r.client.DeleteAPIKey(ctx, data.AccessToken.ValueString()); err != nil && !client.IsNotFound(err) {
+	keys, err := r.client.GetAPIKeys(ctx)
+	if err != nil {
+		resp.Diagnostics.AddError("Failed to list API keys", err.Error())
+		return
+	}
+
+	key := apiKeyBySHA256(keys, data.stateSHA256())
+	if key == nil {
+		return // already gone
+	}
+	if err := r.client.DeleteAPIKey(ctx, key.AccessToken); err != nil && !client.IsNotFound(err) {
 		resp.Diagnostics.AddError("Failed to delete API key", err.Error())
 	}
 }
 
-// ImportState takes the access token of the key or, when no key has that
-// token, its app name. Read fills in the rest from the access token.
+// ImportState takes the access token of the key, its sha256:<hex> ID or, when
+// no key matches either, its app name. A key imported by its sha256: ID keeps
+// its token out of state.
 func (r *APIKeyResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	keys, err := r.client.GetAPIKeys(ctx)
 	if err != nil {
@@ -218,31 +321,28 @@ func (r *APIKeyResource) ImportState(ctx context.Context, req resource.ImportSta
 		return
 	}
 
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), key.AccessToken)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("access_token"), key.AccessToken)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("app_name"), key.AppName)...)
+	data := APIKeyResourceModel{StoreAccessToken: types.BoolValue(!strings.HasPrefix(req.ID, "sha256:"))}
+	data.setKey(*key)
+	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
-// importedAPIKey returns the key whose access token is id, else the only key
-// whose app name is id. Without one it returns nil and what is wrong, which
-// never contains an access token.
+// importedAPIKey returns the key whose access token or sha256: ID is id, else
+// the only key whose app name is id. Without one it returns nil and what is
+// wrong, which never contains an access token.
 func importedAPIKey(keys []client.APIKey, id string) (*client.APIKey, string) {
-	if i := slices.IndexFunc(keys, func(k client.APIKey) bool { return k.AccessToken == id }); i >= 0 {
+	if i := slices.IndexFunc(keys, func(k client.APIKey) bool {
+		return k.AccessToken == id || "sha256:"+accessTokenSHA256(k.AccessToken) == id
+	}); i >= 0 {
 		return &keys[i], ""
 	}
 
-	var named []*client.APIKey
-	for i := range keys {
-		if keys[i].AppName == id {
-			named = append(named, &keys[i])
-		}
-	}
+	named := apiKeysNamed(keys, id)
 	switch len(named) {
 	case 0:
-		return nil, fmt.Sprintf("No API key has %q as its access token or app name.", id)
+		return nil, fmt.Sprintf("No API key has %q as its access token, sha256: ID or app name.", id)
 	case 1:
 		return named[0], ""
 	default:
-		return nil, fmt.Sprintf("%d API keys have the app name %q. Import one of them by its access token.", len(named), id)
+		return nil, fmt.Sprintf("%d API keys have the app name %q. Import one of them by its sha256: ID or access token.", len(named), id)
 	}
 }

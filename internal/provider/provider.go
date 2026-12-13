@@ -14,6 +14,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/ephemeral"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
@@ -24,7 +25,10 @@ import (
 	"github.com/ThePhaseless/terraform-provider-jellyfin/internal/client"
 )
 
-var _ provider.Provider = &JellyfinProvider{}
+var (
+	_ provider.Provider                       = &JellyfinProvider{}
+	_ provider.ProviderWithEphemeralResources = &JellyfinProvider{}
+)
 
 // Jellyfin can answer 503 briefly after the HTTP port opens while startup tasks finish.
 const (
@@ -143,6 +147,7 @@ func (p *JellyfinProvider) Configure(ctx context.Context, req provider.Configure
 
 	resp.DataSourceData = c
 	resp.ResourceData = c
+	resp.EphemeralResourceData = c
 }
 
 func configuredOrEnv(v types.String, env string) string {
@@ -270,6 +275,12 @@ func (p *JellyfinProvider) Resources(_ context.Context) []func() resource.Resour
 func (p *JellyfinProvider) DataSources(_ context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		NewSystemInfoDataSource,
+	}
+}
+
+func (p *JellyfinProvider) EphemeralResources(_ context.Context) []func() ephemeral.EphemeralResource {
+	return []func() ephemeral.EphemeralResource{
+		NewAPIKeyEphemeralResource,
 	}
 }
 
