@@ -55,6 +55,11 @@
       // public config properties change. The manifest lists each release twice,
       // .0 for the Jellyfin 10.11 ABI and .1 for 12.x, which CI runs.
       "matchPackageNames": ["JellyfinSecurity"],
+      // Own group: the preset's "All non-major dependencies" group would
+      // otherwise hold this bump, and its schema-check gate, with unrelated ones.
+      // The branch comes from groupSlug, which the preset also sets.
+      "groupName": "JellyfinSecurity plugin",
+      "groupSlug": "jellyfin-security-plugin",
       "allowedVersions": "/^\\d+\\.\\d+\\.\\d+\\.1$/",
       "commitMessagePrefix": "chore:",
       "commitMessageTopic": "JellyfinSecurity plugin version",
@@ -66,6 +71,8 @@
     {
       // Majors automerge too: the acceptance suite boots this Jellyfin version.
       "matchPackageNames": ["jellyfin/jellyfin"],
+      "groupName": "Jellyfin server",
+      "groupSlug": "jellyfin-server",
       "commitMessagePrefix": "chore:",
       "commitMessageTopic": "Jellyfin server version",
       "automerge": true
