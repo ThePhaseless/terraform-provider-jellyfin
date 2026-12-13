@@ -130,21 +130,31 @@ Any plugin can be configured using the `jellyfin_plugin_configuration` resource 
 # SSO-Auth Plugin Configuration
 resource "jellyfin_plugin_configuration" "sso" {
   plugin_id = jellyfin_plugin.sso_auth.id
+  merge     = true
 
   # SSO-Auth keys its providers by name.
   configuration_json = jsonencode({
-    SamlConfigs = {}
     OidConfigs = {
       authelia = {
         OidClientId = "jellyfin"
-        OidSecret   = var.oidc_secret
         OidEndpoint = "https://auth.example.com"
         Enabled     = true
       }
     }
   })
+
+  # Write-only: sent on every write, never stored in plan or state.
+  configuration_json_wo = jsonencode({
+    OidConfigs = { authelia = { OidSecret = var.oidc_secret } }
+  })
+  configuration_json_wo_version = 1
 }
 ```
+
+With `merge = true`, the provider reads the plugin's configuration and sets
+only the keys you name, so settings made on the plugin's page stay. Declare
+`oidc_secret` with `sensitive = true` and `ephemeral = true`.
+`configuration_json_wo` needs Terraform 1.11 or later.
 
 ## Development
 
