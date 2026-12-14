@@ -19,13 +19,23 @@ import (
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 )
 
-// OverlayModel is Overlay for model, a pointer to the resource's model struct.
+// OverlayModel is Overlay for model, a pointer to the resource's model struct
+// or to a types.Object of the binding's type.
 func (b *Binding) OverlayModel(ctx context.Context, doc map[string]json.RawMessage, model any) diag.Diagnostics {
-	obj, diags := types.ObjectValueFrom(ctx, b.AttrTypes, model)
+	obj, diags := objectOf(ctx, b.AttrTypes, model)
 	if diags.HasError() {
 		return diags
 	}
 	return append(diags, b.Overlay(ctx, doc, obj)...)
+}
+
+// objectOf returns model as an object of attrTypes. ObjectValueFrom cannot
+// convert a *types.Object, so that one is taken as it is.
+func objectOf(ctx context.Context, attrTypes map[string]attr.Type, model any) (types.Object, diag.Diagnostics) {
+	if obj, ok := model.(*types.Object); ok {
+		return *obj, nil
+	}
+	return types.ObjectValueFrom(ctx, attrTypes, model)
 }
 
 // Overlay writes each known attribute of obj into doc, the document as the

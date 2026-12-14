@@ -4,10 +4,12 @@
 package wire
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
@@ -20,8 +22,9 @@ type miniModel struct {
 	Hosts types.List   `tfsdk:"hosts"`
 }
 
-func TestUnitModelReadsAndWrites(t *testing.T) {
-	ctx := t.Context()
+// miniFixture returns the binding the model tests share and a plan for it.
+func miniFixture(t *testing.T) (*Binding, miniModel, types.ObjectType) {
+	t.Helper()
 	hostAttrs := map[string]schema.Attribute{"url": optString(), "kind": optString()}
 	b, err := Bind(schema.Schema{Attributes: map[string]schema.Attribute{
 		"id":    schema.StringAttribute{Computed: true},
@@ -39,6 +42,12 @@ func TestUnitModelReadsAndWrites(t *testing.T) {
 		Fresh: types.StringValue("f"),
 		Hosts: types.ListValueMust(hostType, []attr.Value{types.ObjectValueMust(hostType.AttrTypes, map[string]attr.Value{"url": types.StringValue("u"), "kind": types.StringNull()})}),
 	}
+	return b, plan, hostType
+}
+
+func TestUnitModelReadsAndWrites(t *testing.T) {
+	ctx := t.Context()
+	b, plan, hostType := miniFixture(t)
 	served := doc(t, `{"Kept": "k"}`)
 	if d := b.OverlayModel(ctx, served, &plan); d.HasError() {
 		t.Fatal(d)
@@ -73,5 +82,55 @@ func TestUnitModelReadsAndWrites(t *testing.T) {
 	}
 	if d := b.FlattenInto(ctx, `{`, &state); !d.HasError() {
 		t.Error("an unparseable document reads")
+	}
+}
+
+// TestUnitModelReadsAndWritesObject checks that a types.Object model reads and
+// writes as the model struct holding the same values does.
+func TestUnitModelReadsAndWritesObject(t *testing.T) {
+	ctx := t.Context()
+	b, plan, hostType := miniFixture(t)
+	asObject := func(m miniModel) types.Object {
+		t.Helper()
+		o, d := types.ObjectValueFrom(ctx, b.AttrTypes, m)
+		if d.HasError() {
+			t.Fatal(d)
+		}
+		return o
+	}
+
+	planObj := asObject(plan)
+	byStruct, byObject := doc(t, `{"Kept": "k"}`), doc(t, `{"Kept": "k"}`)
+	if d := b.OverlayModel(ctx, byStruct, &plan); d.HasError() {
+		t.Fatal(d)
+	}
+	if d := b.OverlayModel(ctx, byObject, &planObj); d.HasError() {
+		t.Fatal(d)
+	}
+	if got, want := canonical(t, byObject), canonical(t, byStruct); got != want {
+		t.Errorf("OverlayModel on an object wrote %s, want %s", got, want)
+	}
+
+	state := miniModel{ID: types.StringValue("the-id"), Hosts: types.ListNull(hostType)}
+	for _, c := range []struct {
+		name  string
+		read  func(context.Context, string, any) diag.Diagnostics
+		start miniModel
+		raw   string
+	}{
+		{"FlattenAfterApply", b.FlattenAfterApply, plan, `{"Name": "n", "Hosts": [{"Url": "u", "Kind": ""}]}`},
+		{"FlattenInto", b.FlattenInto, state, `{"Name": "m", "Hosts": [{"Url": "u", "Kind": ""}]}`},
+		{"FlattenInto unparseable", b.FlattenInto, state, `{`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, o := c.start, asObject(c.start)
+			sd, od := c.read(ctx, c.raw, &s), c.read(ctx, c.raw, &o)
+			if !od.Equal(sd) {
+				t.Errorf("an object reports %v, a struct %v", od, sd)
+			}
+			if want := asObject(s); !o.Equal(want) {
+				t.Errorf("an object reads %s, a struct %s", o, want)
+			}
+		})
 	}
 }
