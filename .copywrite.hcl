@@ -1,4 +1,4 @@
-# NOTE: This file is for HashiCorp specific licensing automation and can be deleted after creating a new repo with this template.
+# License headers for `make generate` (tools/tools.go runs copywrite with this file).
 schema_version = 1
 
 project {
@@ -6,22 +6,13 @@ project {
   copyright_year = 2021
 
   header_ignore = [
-    # internal catalog metadata (prose)
-    "META.d/**/*.yaml",
-
     # examples used within documentation (prose)
     "examples/**",
-
-    # GitHub issue template configuration
-    ".github/ISSUE_TEMPLATE/*.yml",
 
     # golangci-lint tooling configuration
     ".golangci.yml",
 
     # GoReleaser tooling configuration
     ".goreleaser.yml",
-
-    # Agent plans quote headers inside code blocks, which the holder update rewrites
-    "docs/superpowers/**",
   ]
 }

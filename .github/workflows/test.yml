@@ -81,7 +81,6 @@ jobs:
 
       - name: Setup Jellyfin
         run: |
-          chmod +x scripts/setup_jellyfin.sh
           exports="$(scripts/setup_jellyfin.sh | grep '^export ')"
           eval "$exports"
           {
