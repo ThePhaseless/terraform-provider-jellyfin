@@ -10,6 +10,9 @@ import (
 	_ "github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs"
 )
 
+// Generate the Jellyfin Enhanced settings table first, so the steps below see it.
+//go:generate go -C .. run ./internal/cmd/enhancedgen
+
 // Generate copyright headers
 //go:generate go run github.com/hashicorp/copywrite headers -d .. --config ../.copywrite.hcl
 
