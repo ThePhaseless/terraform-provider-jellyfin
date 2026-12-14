@@ -17,6 +17,9 @@ var supportedJellyfinVersionEnv string
 //go:embed supported_security_plugin_version.env
 var supportedSecurityPluginVersionEnv string
 
+//go:embed supported_enhanced_plugin_version.env
+var supportedEnhancedPluginVersionEnv string
+
 // supportedJellyfinVersion returns the tested Jellyfin server version from the
 // embedded .env file.
 func supportedJellyfinVersion() string {
@@ -27,6 +30,12 @@ func supportedJellyfinVersion() string {
 // version from the embedded .env file.
 func supportedSecurityPluginVersion() string {
 	return release.FromEnv(supportedSecurityPluginVersionEnv, "SECURITY_PLUGIN_VERSION")
+}
+
+// supportedEnhancedPluginVersion returns the tested Jellyfin Enhanced plugin
+// version from the embedded .env file.
+func supportedEnhancedPluginVersion() string {
+	return release.FromEnv(supportedEnhancedPluginVersionEnv, "ENHANCED_PLUGIN_VERSION")
 }
 
 // versionNewerWarning returns the detail to surface as a warning, and ok true,
