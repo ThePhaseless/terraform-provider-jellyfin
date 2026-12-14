@@ -116,6 +116,30 @@ func testAccRegisterRepository(t *testing.T, name, repoURL string) {
 	})
 }
 
+// testAccStableRepositoryHCL registers the Jellyfin stable repository unless
+// a repository has its URL, and returns, as an HCL object for
+// jellyfin_plugin's repository, the first registered, enabled repository with
+// that URL: the one Read resolves.
+func testAccStableRepositoryHCL(t *testing.T) string {
+	t.Helper()
+
+	testAccPreCheck(t)
+	testAccRegisterRepository(t, "tf-acc-repository", stableRepoURL)
+	// A sign-in signs out earlier clients sharing its device ID, so this
+	// client comes after testAccRegisterRepository's.
+	repos, err := testAccClient(t).GetPluginRepositories(t.Context())
+	if err != nil {
+		t.Fatalf("failed to get plugin repositories: %v", err)
+	}
+	for _, r := range repos {
+		if r.Enabled && r.URL == stableRepoURL {
+			return fmt.Sprintf("{ id = %q, name = %q, url = %q, enabled = %t }", r.Name, r.Name, r.URL, r.Enabled)
+		}
+	}
+	t.Fatalf("no enabled plugin repository has the URL %s", stableRepoURL)
+	return ""
+}
+
 // testAccAttr is a top-level attribute of a configuration resource: a string,
 // bool, number or list of strings.
 type testAccAttr struct {

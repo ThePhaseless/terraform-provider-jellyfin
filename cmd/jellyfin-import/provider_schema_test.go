@@ -109,6 +109,40 @@ func TestLibraryCollectionTypesMatchProviderValidator(t *testing.T) {
 	}
 }
 
+// An imported jellyfin_plugin references its repository, which Terraform
+// shows as an expression without a constant value; the check counts it as
+// set instead of missing or not an object.
+func TestConfigMatchesImportedStateAcceptsAReference(t *testing.T) {
+	var req plancheck.CheckPlanRequest
+	plan := `{
+  "format_version": "1.2",
+  "configuration": {"root_module": {"resources": [{
+    "address": "jellyfin_plugin.foo", "mode": "managed", "type": "jellyfin_plugin", "name": "foo",
+    "expressions": {
+      "name": {"constant_value": "Foo"},
+      "version": {"constant_value": "1.0.0.0"},
+      "repository": {"references": ["jellyfin_plugin_repository.stable"]}
+    }
+  }]}},
+  "resource_changes": [{
+    "address": "jellyfin_plugin.foo", "mode": "managed", "type": "jellyfin_plugin", "name": "foo",
+    "change": {
+      "actions": ["no-op"],
+      "before": {"name": "Foo", "version": "1.0.0.0", "repository": {"id": "Jellyfin Stable", "name": "Jellyfin Stable", "url": "https://u", "enabled": true}},
+      "importing": {"id": "foo-id"}
+    }
+  }]
+}`
+	if err := json.Unmarshal([]byte(plan), &req.Plan); err != nil {
+		t.Fatalf("decoding plan: %v", err)
+	}
+	var resp plancheck.CheckPlanResponse
+	configMatchesImportedState{schemas: providerSchemas(t)}.CheckPlan(t.Context(), req, &resp)
+	if resp.Error != nil {
+		t.Errorf("CheckPlan() error: %v", resp.Error)
+	}
+}
+
 // configMatchesImportedState checks that the configuration of every resource
 // the plan imports sets each attribute rendered accepts and the imported
 // state holds a value for, to that value. Terraform plans no change for an
@@ -118,13 +152,23 @@ type configMatchesImportedState struct {
 	schemas map[string]schema.Schema
 }
 
+// reference marks a configuration value that is an expression referring to
+// other objects, such as jellyfin_plugin's repository, which has no constant
+// value to compare.
+type reference struct{}
+
 func (c configMatchesImportedState) CheckPlan(_ context.Context, req plancheck.CheckPlanRequest, resp *plancheck.CheckPlanResponse) {
 	config := make(map[string]map[string]any)
 	for _, r := range req.Plan.Config.RootModule.Resources {
 		values := make(map[string]any, len(r.Expressions))
 		for name, expr := range r.Expressions {
-			if expr != nil && expr.ExpressionData != nil {
-				values[name] = expr.ConstantValue
+			if expr == nil || expr.ExpressionData == nil {
+				continue
+			}
+			values[name] = expr.ConstantValue
+			// terraform-json sets ConstantValue to UnknownConstantValue then.
+			if len(expr.References) > 0 {
+				values[name] = reference{}
 			}
 		}
 		config[r.Address] = values
@@ -162,6 +206,9 @@ func compareConfigToState(resourceType, address, parent string, attrs map[string
 		configValue, ok := config[name]
 		if !ok || configValue == nil {
 			errs = append(errs, fmt.Errorf("%s: %s is %s in the imported state but not set in the configuration", address, p, show(stateValue)))
+			continue
+		}
+		if _, ok := configValue.(reference); ok {
 			continue
 		}
 

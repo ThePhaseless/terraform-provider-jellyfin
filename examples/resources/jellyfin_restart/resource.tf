@@ -1,6 +1,17 @@
+# Jellyfin registers Jellyfin Stable itself, so import it instead of creating it.
+import {
+  to = jellyfin_plugin_repository.stable
+  id = "Jellyfin Stable"
+}
+
+resource "jellyfin_plugin_repository" "stable" {
+  name = "Jellyfin Stable"
+  url  = "https://repo.jellyfin.org/files/plugin/manifest.json"
+}
+
 resource "jellyfin_plugin" "example" {
-  name           = "Bookshelf"
-  repository_url = "https://repo.jellyfin.org/files/plugin/manifest.json"
+  name       = "Bookshelf"
+  repository = jellyfin_plugin_repository.stable
 }
 
 # Restart Jellyfin so the newly installed plugin loads. Any resource that

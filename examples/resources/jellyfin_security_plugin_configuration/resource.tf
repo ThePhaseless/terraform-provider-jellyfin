@@ -7,8 +7,8 @@ resource "jellyfin_plugin_repository" "jellyfin_security" {
 # Leaving version unset installs the release this provider was tested against,
 # in the build the server accepts.
 resource "jellyfin_plugin" "jellyfin_security" {
-  name           = "Jellyfin Security"
-  repository_url = jellyfin_plugin_repository.jellyfin_security.url
+  name       = "Jellyfin Security"
+  repository = jellyfin_plugin_repository.jellyfin_security
 }
 
 resource "jellyfin_restart" "jellyfin_security" {

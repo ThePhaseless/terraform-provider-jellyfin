@@ -231,16 +231,11 @@ func (c attributeUnchanged) CheckPlan(_ context.Context, req plancheck.CheckPlan
 }
 
 // Destroying jellyfin_plugin uninstalls JellyfinSecurity, so this shares the
-// gate of the tests that install it.
+// gate of the tests that install it. The plugin takes a repository the same
+// configuration creates, so Terraform creates the repository first and
+// destroys it last.
 func TestAccSecurityPluginSupportedVersionKeyword(t *testing.T) {
 	testAccSecurityPluginPreCheck(t)
-	testAccRegisterRepository(t, "JellyfinSecurity", securityPluginRepoURL)
-
-	installer := &PluginResource{client: testAccClient(t)}
-	build, err := installer.resolvePluginVersion(t.Context(), securityPluginName, types.StringValue(pluginVersionSupported), new(diag.Diagnostics))
-	if err != nil {
-		t.Fatalf("resolving the supported JellyfinSecurity build: %v", err)
-	}
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
@@ -248,16 +243,34 @@ func TestAccSecurityPluginSupportedVersionKeyword(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				Config: fmt.Sprintf(`
-resource "jellyfin_plugin" "test" {
-  name           = %q
-  version        = "supported"
-  repository_url = %q
+resource "jellyfin_plugin_repository" "security" {
+  name = "tf-acc-jellyfin-security"
+  url  = %q
 }
-`, securityPluginName, securityPluginRepoURL),
+
+resource "jellyfin_plugin" "test" {
+  name       = %q
+  version    = "supported"
+  repository = jellyfin_plugin_repository.security
+}
+`, securityPluginRepoURL, securityPluginName),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("jellyfin_plugin.test", "id", normalizeGUID(jellyfinSecurityPluginID)),
 					resource.TestCheckResourceAttr("jellyfin_plugin.test", "version", "supported"),
-					resource.TestCheckResourceAttr("jellyfin_plugin.test", "installed_version", build),
+					resource.TestCheckResourceAttrWith("jellyfin_plugin.test", "installed_version", func(v string) error {
+						// The repository exists only once the step applied, so
+						// the supported build resolves here.
+						installer := &PluginResource{client: testAccClient(t)}
+						build, err := installer.resolvePluginVersion(t.Context(), securityPluginName, types.StringValue(pluginVersionSupported), new(diag.Diagnostics))
+						if err != nil {
+							return fmt.Errorf("resolving the supported JellyfinSecurity build: %w", err)
+						}
+						if v != build {
+							return fmt.Errorf("installed_version is %s, want the supported build %s", v, build)
+						}
+						return nil
+					}),
+					resource.TestCheckResourceAttr("jellyfin_plugin.test", "repository.name", "tf-acc-jellyfin-security"),
 				),
 			},
 		},

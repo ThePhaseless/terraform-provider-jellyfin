@@ -51,6 +51,10 @@ type fakePluginServer struct {
 	// the version it installed, with the status Restart.
 	installID string
 	installs  []string
+	// installRepositoryURL is the repositoryUrl of the last install request.
+	installRepositoryURL string
+	// repositories are what GET /Repositories lists.
+	repositories []client.PluginRepository
 
 	// pluginUpdateTriggers are the triggers of the PluginUpdates task that
 	// GET /ScheduledTasks lists, which turn automatic plugin updates on.
@@ -111,6 +115,12 @@ func (f *fakePluginServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case r.Method == http.MethodGet && r.URL.Path == "/ScheduledTasks":
 		f.serveScheduledTasks(w)
+	case r.Method == http.MethodGet && r.URL.Path == "/Repositories":
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if err := json.NewEncoder(w).Encode(f.repositories); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
 	case r.Method == http.MethodGet && r.URL.Path == "/Packages":
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -141,6 +151,9 @@ func (f *fakePluginServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if f.inFlight > 1 {
 			status = http.StatusBadRequest
+		}
+		if r.Method == http.MethodPost {
+			f.installRepositoryURL = r.URL.Query().Get("repositoryUrl")
 		}
 		if r.Method == http.MethodPost && status == http.StatusNoContent {
 			f.install(strings.TrimPrefix(r.URL.Path, "/Packages/Installed/"), r.URL.Query().Get("version"))
@@ -364,7 +377,7 @@ func TestUnitPluginDeleteWarnsWhenJellyfinKeepsBundledPlugin(t *testing.T) {
 		Name:             types.StringValue("TMDb"),
 		Version:          types.StringValue("12.1.0.0"),
 		InstalledVersion: types.StringValue("12.1.0.0"),
-		RepositoryURL:    types.StringNull(),
+		Repository:       types.ObjectNull(pluginRepositoryAttrTypes),
 	})
 	resp := &resource.DeleteResponse{State: state}
 	r.Delete(ctx, resource.DeleteRequest{State: state}, resp)

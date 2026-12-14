@@ -112,6 +112,11 @@ type generator struct {
 	// tokenImportedKeys are the quoted app names, each once, of the API keys
 	// whose import ID is the access token.
 	tokenImportedKeys []string
+	// pluginRepositories maps each plugin repository URL to the name of the
+	// jellyfin_plugin_repository written for the first enabled repository with
+	// that URL, the one jellyfin_plugin's Read resolves, or to "" when this
+	// import skips that repository.
+	pluginRepositories map[string]string
 }
 
 func (g *generator) warnf(format string, args ...any) {
@@ -315,13 +320,22 @@ func (g *generator) generatePluginRepositories(ctx context.Context) ([]string, [
 		named[repo.Name]++
 	}
 
+	g.pluginRepositories = map[string]string{}
+	resolve := func(repo client.PluginRepository, name string) {
+		if _, ok := g.pluginRepositories[repo.URL]; repo.Enabled && !ok {
+			g.pluginRepositories[repo.URL] = name
+		}
+	}
+
 	var imports, resources []string
 	for _, repo := range repos {
 		if named[repo.Name] > 1 {
 			g.warnf("skipping plugin repository %q at %s: %d repositories have that name, and jellyfin_plugin_repository imports by name; rename them to import them", repo.Name, repo.URL, named[repo.Name])
+			resolve(repo, "")
 			continue
 		}
 		name := g.uniqueName("jellyfin_plugin_repository", sanitizeName(repo.Name))
+		resolve(repo, name)
 		imports = append(imports, importBlock("jellyfin_plugin_repository", name, repo.Name))
 
 		attrs := map[string]string{
@@ -342,21 +356,29 @@ func (g *generator) generatePlugins(ctx context.Context) ([]string, []string, er
 	}
 	plugins := provider.ImportablePlugins(listed)
 
-	repoURLs := g.resolvePluginRepoURLs(ctx, plugins)
+	repoURLs, err := g.resolvePluginRepoURLs(ctx, plugins)
+	if err != nil {
+		// jellyfin_plugin requires a repository, which only the catalog resolves.
+		g.warnf("skipping every plugin: listing available packages failed: %s", err)
+		return nil, nil, nil
+	}
 
 	var imports, resources []string
 	for _, plugin := range plugins {
+		repoURL := repoURLs[plugin.ID]
+		repository := g.pluginRepositories[repoURL]
+		// Read resolves no repository without a URL, even one registered with "".
+		if repoURL == "" || repository == "" {
+			g.warnf("skipping plugin %q %s: jellyfin_plugin needs a repository, and no plugin repository this import writes lists that version", plugin.Name, plugin.Version)
+			continue
+		}
 		name := g.uniqueName("jellyfin_plugin", sanitizeName(plugin.Name))
 		imports = append(imports, importBlock("jellyfin_plugin", name, plugin.ID))
 
 		attrs := map[string]string{
-			"name":    hclString(plugin.Name),
-			"version": hclString(plugin.Version),
-		}
-		// Left out when unresolved: the attribute rejects an empty string,
-		// and the imported state holds null.
-		if repoURL := repoURLs[plugin.ID]; repoURL != "" {
-			attrs["repository_url"] = hclString(repoURL)
+			"name":       hclString(plugin.Name),
+			"version":    hclString(plugin.Version),
+			"repository": "jellyfin_plugin_repository." + repository,
 		}
 		// Terraform then plans the schedule, which decides whether version is
 		// a minimum or exact, before the plugin.
@@ -370,21 +392,24 @@ func (g *generator) generatePlugins(ctx context.Context) ([]string, []string, er
 }
 
 // resolvePluginRepoURLs finds each installed plugin's repository URL the way
-// jellyfin_plugin's Read does, so that repository_url matches the imported
-// state: only the first package with the plugin's name counts, and only its
-// entry for the installed version. Any other URL would plan a replacement.
-func (g *generator) resolvePluginRepoURLs(ctx context.Context, plugins []client.InstalledPlugin) map[string]string {
+// jellyfin_plugin's Read does, so that the referenced repository matches the
+// imported state: only the first package with the plugin's name counts, and
+// only its entry for the installed version. A mismatch would plan an in-place
+// update. Plugins without a URL (bundled plugins, unlisted versions) are
+// skipped, and so are plugins whose repository this import skips for a shared
+// name.
+func (g *generator) resolvePluginRepoURLs(ctx context.Context, plugins []client.InstalledPlugin) (map[string]string, error) {
 	result := make(map[string]string)
 	packages, err := g.client.GetAvailablePackages(ctx)
 	if err != nil {
-		return result
+		return nil, err
 	}
 	for _, p := range plugins {
 		if repositoryURL := provider.PluginRepositoryURL(packages, p.Name, p.Version); repositoryURL != "" {
 			result[p.ID] = repositoryURL
 		}
 	}
-	return result
+	return result, nil
 }
 
 func (g *generator) generateScheduledTasks(ctx context.Context) ([]string, []string, error) {

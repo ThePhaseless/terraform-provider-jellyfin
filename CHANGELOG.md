@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `jellyfin_plugin`: the new required `repository` takes the `jellyfin_plugin_repository` resource itself (`repository = jellyfin_plugin_repository.example`). `terraform validate` rejects a URL, a name, another resource or a missing value, and Terraform creates the repository before the plugin and destroys it after. An object written out with the same four attributes also passes. Existing plugins are not reinstalled: refresh reads the repository from the package catalog, and when it cannot, the first plan updates the plugin in place to record the configured repository. Changing the repository, its `url` included, only updates state: Jellyfin records no install source and updates plugins from every enabled repository. Use `terraform apply -replace` to reinstall from another repository. A bundled plugin (such as TMDb), which no repository lists, takes the repository object of any registered repository and keeps it as configured. Or drop it from state without uninstalling it (Terraform 1.7+):
+
+  ```hcl
+  removed {
+    from = jellyfin_plugin.x
+
+    lifecycle {
+      destroy = false
+    }
+  }
+  ```
+
+- `jellyfin-import` writes `repository = jellyfin_plugin_repository.<name>`, and skips with a warning every plugin whose installed version no imported repository lists, bundled plugins among them.
+
+### Removed
+
+- `jellyfin_plugin`: `repository_url`. Replace it with `repository`.
+
 ## [0.10.0] - 2026-12-14
 
 ### Changed
