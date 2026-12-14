@@ -30,6 +30,35 @@ A [Terraform](https://www.terraform.io) provider for managing [Jellyfin](https:/
 
 Each provider release supports one Jellyfin release, the latest when it was made, which its release title names (for example `v0.5.0 (Jellyfin 12.2)`); its release notes list the plugin builds it supports. Against another Jellyfin version the provider warns, and settings the two releases do not share may be ignored or rejected, so pick the provider release that matches your server.
 
+## Versioning
+
+The "Tested version release" workflow cuts a release when a supported-version file changes on main, or when a maintainer runs it from the Actions tab with Run workflow. It picks the release level from every commit since the last stable release. Pre-release tags such as `v0.11.0-rc1` don't count, and with no commit since that release it cuts nothing.
+
+| Release | When |
+|---|---|
+| Major (**X**.0.0) | A breaking change once the provider is at 1.0 or later. The workflow stops, and a maintainer cuts the major by hand. |
+| Minor (x.**Y**.0) | Support for a new Jellyfin release, any `feat` commit, or a breaking change while the major is 0. |
+| Patch (x.y.**Z**) | Everything else: fixes (including `fix(deps)`), docs, CI and chores, a new plugin build that changes no schema (such as a JellyfinSecurity bump), and Jellyfin Enhanced regenerations that only add generated fields. A patch never changes the supported Jellyfin version. |
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/). A breaking change is a `type(scope)!:` subject or a `BREAKING CHANGE:` footer. In a squash merge, the PR title or any commit listed in the message body can carry `feat` or `!`.
+
+Jellyfin Enhanced regenerations arrive as `chore:` commits and ship as a patch, because they only add attributes. Mark a regeneration that removes or renames a field with `!`.
+
+Semantic Versioning lets a 0.x minor release break things, so before 1.0 a breaking change ships as a minor: a breaking change after v0.10.0 ships as v0.11.0.
+
+To cut a major by hand, start from an up-to-date main:
+
+```sh
+scripts/release_changelog.sh X.0.0 "$(date -u +%F)"
+git commit -m "chore: release vX.0.0" CHANGELOG.md
+git tag vX.0.0
+git push --atomic origin main vX.0.0
+```
+
+The pushed `v*` tag starts `release.yml`, which publishes the release.
+
+The release step writes the "Supports" line in CHANGELOG.md from the supported-version files, so don't add one under Unreleased yourself.
+
 ## Quick Start
 
 ```hcl
