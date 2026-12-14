@@ -376,8 +376,8 @@ func TestGenerateAPIKeys(t *testing.T) {
 	if !strings.Contains(imports[0], `id = "MyApp"`) || strings.Contains(imports[0], "test-token-123") {
 		t.Errorf("expected import ID MyApp and no token: %s", imports[0])
 	}
-	if !strings.Contains(resources[0], `app_name = "MyApp"`) {
-		t.Errorf("expected app_name MyApp: %s", resources[0])
+	if !regexp.MustCompile(`app_name\s+= "MyApp"`).MatchString(resources[0]) || !regexp.MustCompile(`store_access_token\s+= true`).MatchString(resources[0]) {
+		t.Errorf("expected app_name MyApp and store_access_token = true: %s", resources[0])
 	}
 }
 
