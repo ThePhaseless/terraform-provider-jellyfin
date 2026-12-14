@@ -536,16 +536,19 @@ func samplePayloadValue(typ string) any {
 	}
 }
 
-// securityPluginServer lists the JellyfinSecurity plugin at version with
-// status, Active by default, or plugins in its place when they are set, and
-// none when version is "". A POST replaces config with afterPost when that is
-// set.
+// securityPluginServer lists plugin pluginID, JellyfinSecurity by default,
+// at version with status, Active by default, or plugins in its place when
+// they are set, and none when version is "", and serves its configuration.
+// GET /Plugins fails when pluginsFail is set. A POST replaces config with
+// afterPost when that is set.
 type securityPluginServer struct {
-	version   string
-	status    string
-	plugins   []client.InstalledPlugin
-	postFails bool
-	afterPost string
+	pluginID    string
+	version     string
+	status      string
+	plugins     []client.InstalledPlugin
+	pluginsFail bool
+	postFails   bool
+	afterPost   string
 
 	mu       sync.Mutex
 	config   string
@@ -555,16 +558,19 @@ type securityPluginServer struct {
 
 func (f *securityPluginServer) client(t *testing.T) *client.Client {
 	t.Helper()
-	configPath := "/Plugins/" + jellyfinSecurityPluginID + "/Configuration"
+	id := cmp.Or(f.pluginID, jellyfinSecurityPluginID)
+	configPath := "/Plugins/" + id + "/Configuration"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.requests = append(f.requests, r.Method+" "+r.URL.Path)
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/Plugins" && f.pluginsFail:
+			http.Error(w, "boom", http.StatusInternalServerError)
 		case r.Method == http.MethodGet && r.URL.Path == "/Plugins":
 			plugins := append([]client.InstalledPlugin{}, f.plugins...)
 			if f.plugins == nil && f.version != "" {
-				plugins = append(plugins, client.InstalledPlugin{ID: jellyfinSecurityPluginID, Name: "JellyfinSecurity", Version: f.version, Status: cmp.Or(f.status, "Active")})
+				plugins = append(plugins, client.InstalledPlugin{ID: id, Name: "JellyfinSecurity", Version: f.version, Status: cmp.Or(f.status, "Active")})
 			}
 			_ = json.NewEncoder(w).Encode(plugins)
 		case r.Method == http.MethodGet && r.URL.Path == configPath:

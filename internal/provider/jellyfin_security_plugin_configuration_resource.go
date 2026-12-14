@@ -6,7 +6,6 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"sync"
 	"time"
@@ -500,7 +499,7 @@ func (r *JellyfinSecurityPluginConfigurationResource) Read(ctx context.Context, 
 		return
 	}
 
-	if p, found, err := r.securityPlugin(ctx); err == nil && found {
+	if p, found, err := installedPluginEntry(ctx, r.client, jellyfinSecurityPluginID); err == nil && found {
 		warnIfNewerThanSupported(p.Version, &resp.Diagnostics)
 	}
 }
@@ -517,62 +516,6 @@ func (r *JellyfinSecurityPluginConfigurationResource) ImportState(ctx context.Co
 	resource.ImportStatePassthroughID(ctx, path.Root("plugin_id"), req, resp)
 }
 
-// securityPlugin returns the entry of the JellyfinSecurity plugin that
-// jellyfin_plugin reads, the newest GET /Plugins lists other than one Jellyfin
-// deletes at the next restart, and whether there is one.
-func (r *JellyfinSecurityPluginConfigurationResource) securityPlugin(ctx context.Context) (client.InstalledPlugin, bool, error) {
-	plugins, err := r.client.GetInstalledPlugins(ctx)
-	if err != nil {
-		return client.InstalledPlugin{}, false, err
-	}
-	p, found := selectInstalledPlugin(plugins, jellyfinSecurityPluginID, "", "")
-	return p, found, nil
-}
-
-// requireInstalled reports, unless Jellyfin has the JellyfinSecurity plugin
-// installed and can load it, why its configuration cannot be written, and
-// otherwise returns its version: that of the entry securityPlugin selects, or,
-// when Jellyfin does not load that one, of another entry it lists as Active,
-// whose build it has loaded.
-func (r *JellyfinSecurityPluginConfigurationResource) requireInstalled(ctx context.Context, diags *diag.Diagnostics) (version string, ok bool) {
-	plugins, err := r.client.GetInstalledPlugins(ctx)
-	if err != nil {
-		diags.AddError("Failed to check installed plugins", err.Error())
-		return "", false
-	}
-	p, found := selectInstalledPlugin(plugins, jellyfinSecurityPluginID, "", "")
-	if found && (p.Status == pluginStatusDisabled || p.Status == pluginStatusNotSupported || p.Status == pluginStatusMalfunctioned) {
-		for _, listed := range plugins {
-			if listed.Status == pluginStatusActive && normalizeGUID(listed.ID) == normalizeGUID(jellyfinSecurityPluginID) {
-				p = listed
-				break
-			}
-		}
-	}
-	switch {
-	case !found:
-		diags.AddError(
-			"JellyfinSecurity plugin not installed",
-			fmt.Sprintf("JellyfinSecurity plugin %s is not installed on the server. Register the plugin repository and install the plugin before managing its configuration, for example with the jellyfin_plugin_repository and jellyfin_plugin resources.", jellyfinSecurityPluginID),
-		)
-	case p.Status == pluginStatusDisabled:
-		diags.AddError("JellyfinSecurity plugin not loaded", fmt.Sprintf(
-			"Jellyfin lists JellyfinSecurity plugin %s at %s with the status Disabled, so it does not load the plugin or apply its configuration. "+
-				"Enable the plugin on the Plugins page of the Jellyfin dashboard and restart the server before managing its configuration.", jellyfinSecurityPluginID, p.Version))
-	case p.Status == pluginStatusNotSupported:
-		diags.AddError("JellyfinSecurity plugin not loaded", fmt.Sprintf(
-			"Jellyfin lists JellyfinSecurity plugin %s at %s with the status NotSupported: it targets another Jellyfin version than this server runs, so Jellyfin does not load it. "+
-				"Install a build for this server, for example with a jellyfin_plugin whose version is supported, and restart the server.", jellyfinSecurityPluginID, p.Version))
-	case p.Status == pluginStatusMalfunctioned:
-		diags.AddError("JellyfinSecurity plugin not loaded", fmt.Sprintf(
-			"Jellyfin lists JellyfinSecurity plugin %s at %s with the status Malfunctioned: Jellyfin failed to load it, and the server log names the error. "+
-				"Reinstall the plugin or install another version, and restart the server.", jellyfinSecurityPluginID, p.Version))
-	default:
-		return p.Version, true
-	}
-	return "", false
-}
-
 func warnIfNewerThanSupported(version string, diags *diag.Diagnostics) {
 	if detail, ok := versionNewerWarning("JellyfinSecurity plugin", pluginRelease(version), pluginRelease(supportedSecurityPluginVersion())); ok {
 		diags.AddWarning("JellyfinSecurity plugin version newer than supported", detail)
@@ -587,7 +530,7 @@ func (r *JellyfinSecurityPluginConfigurationResource) apply(ctx context.Context,
 	if diags.HasError() {
 		return
 	}
-	version, ok := r.requireInstalled(ctx, diags)
+	version, ok := requirePluginLoaded(ctx, r.client, jellyfinSecurityPluginID, "JellyfinSecurity", diags)
 	if !ok {
 		return
 	}

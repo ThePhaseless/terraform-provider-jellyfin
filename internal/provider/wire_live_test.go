@@ -21,6 +21,8 @@ import (
 // codec writes, and a rebuilt object must leave out no property but those it
 // declares Unmanaged. It fails on a misspelt key, such as one with an acronym
 // KeyOf does not capitalize, which would otherwise read as null forever.
+// Plugin configuration documents are absent from Jellyfin's OpenAPI document,
+// so their own TestAcc*PluginWireKeysMatchThePlugin tests check them instead.
 func TestAccWireKeysMatchTheServer(t *testing.T) {
 	testAccPreCheck(t)
 	ctx := t.Context()
@@ -38,7 +40,7 @@ func TestAccWireKeysMatchTheServer(t *testing.T) {
 		r := newResource()
 		name := resourceTypeName(ctx, r)
 		bound, ok := r.(wireBound)
-		if !ok || name == "jellyfin_security_plugin_configuration" {
+		if !ok || name == "jellyfin_security_plugin_configuration" || name == "jellyfin_enhanced_plugin_configuration" {
 			continue
 		}
 		b, err := bound.Wire()
