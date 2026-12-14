@@ -11,6 +11,9 @@ on:
     branches: [main]
     paths-ignore:
       - 'README.md'
+  # enhanced-regenerate.yaml pushes with GITHUB_TOKEN, which starts no
+  # pull_request run, so it dispatches this workflow on the branch instead.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -68,7 +71,7 @@ jobs:
     name: Test
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -108,8 +111,9 @@ jobs:
 
       - name: Run restart acceptance tests (isolated)
         # Runs the tests that restart the server (jellyfin_restart, the
-        # JellyfinSecurity tests that must restart to load the plugin, and the
-        # jellyfin_plugin test that keeps a pinned version across a restart) on
+        # JellyfinSecurity and Jellyfin Enhanced tests that must restart to
+        # load their plugin, and the jellyfin_plugin test that keeps a pinned
+        # version across a restart) on
         # their own, after the rest of the suite, so a restart cannot disrupt
         # other acceptance tests sharing this Jellyfin. The main "Run
         # acceptance tests" step leaves JELLYFIN_RESTART_ACC unset, so they
@@ -117,7 +121,7 @@ jobs:
         env:
           TF_ACC: "1"
           JELLYFIN_RESTART_ACC: "1"
-        run: go test -count=1 -v -timeout 10m -run 'TestAccRestartResource|TestAccSecurityPlugin|TestAccPluginResourcePin' ./internal/provider/
+        run: go test -count=1 -v -timeout 15m -run 'TestAccRestartResource|TestAccSecurityPlugin|TestAccPluginResourcePin|TestAccEnhancedPlugin' ./internal/provider/
 
       - name: Stop Jellyfin
         if: always()
