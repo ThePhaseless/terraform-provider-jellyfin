@@ -98,9 +98,15 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: '⚠️ **JellyfinSecurity plugin schema changed** in this version bump. The typed Terraform resource in `internal/provider/jellyfin_security_plugin_configuration_resource.go` must be updated to match before merging. See the workflow output for the property diff.'
-            })
+            // One comment per PR, updated on each run: Renovate rebases the
+            // branch often, and a new comment per run buried the PR in copies.
+            const marker = '<!-- schema-check -->';
+            const body = marker + '\n⚠️ **JellyfinSecurity plugin schema changed** in this version bump. The typed Terraform resource in `internal/provider/jellyfin_security_plugin_configuration_resource.go` must be updated to match before merging. See the workflow output for the property diff.';
+            const { owner, repo } = context.repo;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: context.issue.number });
+            const existing = comments.find(c => c.user.type === 'Bot' && c.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: context.issue.number, body });
+            }
