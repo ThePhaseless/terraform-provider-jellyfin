@@ -293,8 +293,10 @@ func (g *generator) generateAPIKeys(ctx context.Context) ([]string, []string, er
 		}
 		imports = append(imports, importBlock("jellyfin_api_key", name, importID))
 
+		// Imported by name or token, the key keeps its token in state.
 		attrs := map[string]string{
-			"app_name": hclString(key.AppName),
+			"app_name":           hclString(key.AppName),
+			"store_access_token": "true",
 		}
 		resources = append(resources, resourceBlock("jellyfin_api_key", name, attrs))
 	}
