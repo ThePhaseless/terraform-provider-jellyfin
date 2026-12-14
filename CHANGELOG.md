@@ -317,10 +317,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Terraform provider implementation for managing Jellyfin users, libraries, plugins, API keys, scheduled tasks, and server configuration.
 
-[Unreleased]: https://github.com/ThePhaseless/terraform-provider-jellyfin/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/ThePhaseless/terraform-provider-jellyfin/compare/v0.3.8...v0.4.0
-[0.2.3]: https://github.com/ThePhaseless/terraform-provider-jellyfin/compare/v0.2.2...v0.2.3
-[0.2.2]: https://github.com/ThePhaseless/terraform-provider-jellyfin/compare/v0.2.1...v0.2.2
-[0.2.0]: https://github.com/ThePhaseless/terraform-provider-jellyfin/compare/v0.1.1...v0.2.0
-[0.1.1]: https://github.com/ThePhaseless/terraform-provider-jellyfin/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/ThePhaseless/terraform-provider-jellyfin/releases/tag/v0.1.0

@@ -41,11 +41,11 @@ func TestCompare(t *testing.T) {
 func TestFromEnv(t *testing.T) {
 	t.Parallel()
 
-	const env = "# comment\n JELLYFIN_VERSION=10.11.11 \nNEXT_JELLYFIN_VERSION=12.0\n"
+	const env = "# comment\n JELLYFIN_VERSION=10.11.11 \nOTHER_VERSION=12.0\n"
 	for key, want := range map[string]string{
-		"JELLYFIN_VERSION":      "10.11.11",
-		"NEXT_JELLYFIN_VERSION": "12.0",
-		"MISSING":               "",
+		"JELLYFIN_VERSION": "10.11.11",
+		"OTHER_VERSION":    "12.0",
+		"MISSING":          "",
 	} {
 		if got := FromEnv(env, key); got != want {
 			t.Errorf("FromEnv(%q) = %q, want %q", key, got, want)
