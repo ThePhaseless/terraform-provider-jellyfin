@@ -242,7 +242,7 @@ func listStrings(v attr.Value) []string {
 func marshalJSON(v any) (json.RawMessage, diag.Diagnostics) {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return nil, diag.Diagnostics{diag.NewErrorDiagnostic("Failed to encode a JellyfinSecurity value", err.Error())}
+		return nil, diag.Diagnostics{diag.NewErrorDiagnostic("Failed to encode a plugin configuration value", err.Error())}
 	}
 	return b, nil
 }

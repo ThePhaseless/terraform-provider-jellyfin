@@ -57,7 +57,7 @@ func (p *JellyfinProvider) Metadata(_ context.Context, _ provider.MetadataReques
 func (p *JellyfinProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	const description = "The Jellyfin provider allows you to manage a Jellyfin media server instance. " +
 		"It manages users, API keys, libraries, plugin repositories, plugins, plugin configuration " +
-		"(with typed settings for the JellyfinSecurity plugin), scheduled task triggers, server restarts, " +
+		"(with typed settings for the JellyfinSecurity and Jellyfin Enhanced plugins), scheduled task triggers, server restarts, " +
 		"and the system, encoding, networking, branding, Live TV, and metadata configuration. " +
 		"It reads server information through the jellyfin_system_info data source, " +
 		"and it completes the initial setup of a fresh server."
@@ -260,6 +260,7 @@ func (p *JellyfinProvider) Resources(_ context.Context) []func() resource.Resour
 		NewPluginResource,
 		NewPluginConfigurationResource,
 		NewJellyfinSecurityPluginConfigurationResource,
+		NewEnhancedPluginConfigurationResource,
 		NewSystemConfigurationResource,
 		NewEncodingConfigurationResource,
 		NewNetworkingConfigurationResource,
