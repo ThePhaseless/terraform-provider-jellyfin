@@ -17,6 +17,24 @@ func TestSupportedVersionParsers(t *testing.T) {
 	if got := supportedSecurityPluginVersion(); got == "" {
 		t.Errorf("supportedSecurityPluginVersion() returned empty string")
 	}
+	// The generated Jellyfin Enhanced table must come from the pinned release.
+	if got := supportedEnhancedPluginVersion(); got == "" || got != enhancedPluginGeneratedVersion {
+		t.Errorf("supportedEnhancedPluginVersion() = %q, want the generated table's %q", got, enhancedPluginGeneratedVersion)
+	}
+}
+
+func TestSupportedVersionForPlugin(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]string{
+		"Jellyfin Enhanced": supportedEnhancedPluginVersion(),
+		"Jellyfin Security": supportedSecurityPluginVersion(),
+		"Other":             "",
+	} {
+		if got := supportedVersionForPlugin(name); got != want {
+			t.Errorf("supportedVersionForPlugin(%q) = %q, want %q", name, got, want)
+		}
+	}
 }
 
 func TestVersionNewerWarning(t *testing.T) {
