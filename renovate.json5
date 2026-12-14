@@ -4,6 +4,10 @@
   // The repo also allows merge commits, which "auto" could pick.
   "automergeStrategy": "squash",
   "prConcurrentLimit": 20,
+  // enhanced-regenerate.yaml commits the regenerated schema onto the Jellyfin
+  // Enhanced branch; without this Renovate would treat the branch as edited
+  // and stop rebasing it.
+  "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
   "customDatasources": {
     // Jellyfin installs a plugin by the four-segment version in its manifest,
     // which the three-segment release tags do not carry.
@@ -12,6 +16,17 @@
       "format": "json",
       "transformTemplates": [
         "{\"releases\": [$[0].versions.{\"version\": version}]}"
+      ]
+    },
+    // The manifest lists each release twice under one version string, once
+    // per server ABI (12.0.0.0 and 10.11.0.0). Keep the 12.x builds, which the
+    // Jellyfin 12 server in CI installs, and raise that major with the
+    // Jellyfin server major.
+    "jellyfin-enhanced-manifest": {
+      "defaultRegistryUrlTemplate": "https://raw.githubusercontent.com/n00bcodr/Jellyfin-Enhanced/main/manifest.json",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\": [$[guid=\"f69e946a-4b3c-4e9a-8f0a-8d7c1b2c4d9b\"].versions[$substringBefore(targetAbi, \".\") = \"12\"].{\"version\": version, \"releaseTimestamp\": timestamp}]}"
       ]
     }
   },
@@ -22,6 +37,14 @@
       "matchStrings": ["SECURITY_PLUGIN_VERSION=(?<currentValue>.+?)\\s"],
       "depNameTemplate": "JellyfinSecurity",
       "datasourceTemplate": "custom.jellyfin-security-manifest",
+      "versioningTemplate": "loose"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^internal/provider/supported_enhanced_plugin_version\\.env$/"],
+      "matchStrings": ["ENHANCED_PLUGIN_VERSION=(?<currentValue>.+?)\\s"],
+      "depNameTemplate": "Jellyfin Enhanced",
+      "datasourceTemplate": "custom.jellyfin-enhanced-manifest",
       "versioningTemplate": "loose"
     },
     {
@@ -51,6 +74,23 @@
       "automerge": true,
       // The custom manifest datasource carries no release dates, so the
       // preset's minimumReleaseAge would hold these updates forever.
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      // enhanced-regenerate.yaml regenerates the schema on this branch and
+      // dispatches the tests; a release that removes or retypes a setting
+      // fails there and waits for a human.
+      "matchPackageNames": ["Jellyfin Enhanced"],
+      // Own group, as for JellyfinSecurity above. The branch comes from
+      // groupSlug.
+      "groupName": "Jellyfin Enhanced plugin",
+      "groupSlug": "jellyfin-enhanced-plugin",
+      // chore: keeps the bump a patch release.
+      "commitMessagePrefix": "chore:",
+      "commitMessageTopic": "Jellyfin Enhanced plugin version",
+      "automerge": true,
+      // A manifest entry without a parseable timestamp would otherwise be
+      // held forever.
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {

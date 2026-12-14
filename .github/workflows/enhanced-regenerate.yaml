@@ -1,0 +1,64 @@
+name: Regenerate Jellyfin Enhanced schema
+
+# Hosted Renovate runs no postUpgradeTasks, so this regenerates the Jellyfin
+# Enhanced schema on Renovate's bump PRs instead. Every bump gets a bot commit:
+# the version constant, the resource description and the docs always change,
+# plus one table line per changed property. A release that removes or retypes
+# a setting fails make generate, so nothing is pushed and the PR waits for a
+# human.
+on:
+  pull_request:
+    paths:
+      - 'internal/provider/supported_enhanced_plugin_version.env'
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  regenerate:
+    # Renovate's own branches only: a fork's token cannot push here.
+    if: startsWith(github.head_ref, 'renovate/') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          # The last step pushes the regenerated code with this token.
+          persist-credentials: true
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+      # GOTOOLCHAIN=auto for the same reason as the generate job in test.yml.
+      - run: GOTOOLCHAIN=auto make generate
+      - name: Commit, push and test
+        env:
+          BRANCH: ${{ github.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bot="41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "$bot"
+            git add -A
+            git commit -m "chore: regenerate the Jellyfin Enhanced schema"
+            git push origin "HEAD:$BRANCH"
+          elif [ "$(git log -1 --format=%ae)" != "$bot" ]; then
+            echo "generated code is current"
+            exit 0
+          fi
+          # A GITHUB_TOKEN push starts no pull_request run, so the bot's head
+          # gets its checks from this dispatch. A clean tree on a bot head is a
+          # rerun after a failed dispatch, so it dispatches again.
+          gh workflow run test.yml --ref "$BRANCH"
