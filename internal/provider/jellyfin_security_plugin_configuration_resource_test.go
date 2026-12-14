@@ -371,31 +371,40 @@ func testAccSecurityPluginPreCheck(t *testing.T) {
 }
 
 // testAccInstallSecurityPlugin installs the supported JellyfinSecurity build
-// and restarts the server to load it, unless that build is already active. It
-// registers the JellyfinSecurity repository for the rest of the test and puts
-// the previous repository list back when the test ends; the plugin stays
-// installed and plugin updates stay disabled.
+// as testAccInstallPlugin does.
 func testAccInstallSecurityPlugin(t *testing.T) *client.Client {
 	t.Helper()
+	return testAccInstallPlugin(t, "JellyfinSecurity", securityPluginRepoURL, securityPluginName, jellyfinSecurityPluginID)
+}
 
-	testAccRegisterRepository(t, "JellyfinSecurity", securityPluginRepoURL)
+// testAccInstallPlugin installs the build of plugin pluginName, with GUID
+// pluginID, that jellyfin_plugin installs for an unset version (the supported
+// one for a plugin the provider pins, else the latest) and restarts the server
+// to load it, unless that build is already active. It registers repoURL as
+// repoName for the rest of the test and puts the previous repository list back
+// when the test ends; the plugin stays installed and plugin updates stay
+// disabled.
+func testAccInstallPlugin(t *testing.T, repoName, repoURL, pluginName, pluginID string) *client.Client {
+	t.Helper()
+
+	testAccRegisterRepository(t, repoName, repoURL)
 	// testAccRegisterRepository signs in with its own client, and a sign-in
 	// signs out every earlier client sharing its device ID, so c comes after.
 	c := testAccClient(t)
 	ctx := t.Context()
 
-	installed, err := findSecurityPlugin(ctx, c)
+	installed, err := findInstalledPlugin(ctx, c, pluginID)
 	if err != nil {
 		t.Fatalf("listing installed plugins: %v", err)
 	}
 
 	installer := &PluginResource{client: c}
-	version, err := installer.resolvePluginVersion(ctx, securityPluginName, types.StringNull(), new(diag.Diagnostics))
+	version, err := installer.resolvePluginVersion(ctx, pluginName, types.StringNull(), new(diag.Diagnostics))
 	if err != nil {
-		t.Fatalf("resolving the supported JellyfinSecurity build: %v", err)
+		t.Fatalf("resolving the supported %s build: %v", pluginName, err)
 	}
 	if version == "" {
-		t.Fatalf("the repositories Jellyfin reads do not offer %s", securityPluginName)
+		t.Fatalf("the repositories Jellyfin reads do not offer %s", pluginName)
 	}
 	active := func(p *client.InstalledPlugin) bool {
 		return p != nil && p.Status == "Active" && samePluginVersion(p.Version, version)
@@ -404,11 +413,11 @@ func testAccInstallSecurityPlugin(t *testing.T) *client.Client {
 		return c
 	}
 	if installed == nil || !samePluginVersion(installed.Version, version) {
-		if err := c.InstallPlugin(ctx, securityPluginName, version, securityPluginRepoURL); err != nil {
-			t.Fatalf("installing JellyfinSecurity %s: %v", version, err)
+		if err := c.InstallPlugin(ctx, pluginName, version, repoURL); err != nil {
+			t.Fatalf("installing %s %s: %v", pluginName, version, err)
 		}
-		if _, err := installer.waitForPlugin(ctx, securityPluginName, version, pluginInstallTimeout); err != nil {
-			t.Fatalf("waiting for JellyfinSecurity %s: %v", version, err)
+		if _, err := installer.waitForPlugin(ctx, pluginName, version, pluginInstallTimeout); err != nil {
+			t.Fatalf("waiting for %s %s: %v", pluginName, version, err)
 		}
 	}
 
@@ -427,12 +436,12 @@ func testAccInstallSecurityPlugin(t *testing.T) *client.Client {
 
 	deadline := time.Now().Add(time.Minute)
 	for {
-		installed, err = findSecurityPlugin(ctx, c)
+		installed, err = findInstalledPlugin(ctx, c, pluginID)
 		if err == nil && active(installed) {
 			return c
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("JellyfinSecurity %s is not active after the restart: plugin %+v, error %v", version, installed, err)
+			t.Fatalf("%s %s is not active after the restart: plugin %+v, error %v", pluginName, version, installed, err)
 		}
 		time.Sleep(pluginPollInterval)
 	}
@@ -451,9 +460,9 @@ func disablePluginUpdates(ctx context.Context, c *client.Client) error {
 	return fmt.Errorf("scheduled task PluginUpdates not found")
 }
 
-// findSecurityPlugin returns the installed JellyfinSecurity entry, preferring
+// findInstalledPlugin returns the installed entry of plugin guid, preferring
 // the active one while a superseded version is still listed.
-func findSecurityPlugin(ctx context.Context, c *client.Client) (*client.InstalledPlugin, error) {
+func findInstalledPlugin(ctx context.Context, c *client.Client, guid string) (*client.InstalledPlugin, error) {
 	plugins, err := c.GetInstalledPlugins(ctx)
 	if err != nil {
 		return nil, err
@@ -461,7 +470,7 @@ func findSecurityPlugin(ctx context.Context, c *client.Client) (*client.Installe
 
 	var found *client.InstalledPlugin
 	for i := range plugins {
-		if normalizeGUID(plugins[i].ID) != normalizeGUID(jellyfinSecurityPluginID) {
+		if normalizeGUID(plugins[i].ID) != normalizeGUID(guid) {
 			continue
 		}
 		if plugins[i].Status == "Active" {
