@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `jellyfin_enhanced_plugin_configuration`: typed settings for the Jellyfin Enhanced plugin, generated from the source of Jellyfin Enhanced 12.19.0.0. Settings left out keep the values the plugin has. Credentials, such as `tmdb_api_key_wo`, are write-only `*_wo` attributes with a `*_wo_version` that sends them again when changed (Terraform 1.11+), so they never reach plan or state. `sonarr_instances_wo` and `radarr_instances_wo` take the whole JSON string, API keys included. Settings the plugin manages itself, such as its analytics state, are left out. When the provider moves to a new Jellyfin Enhanced release, the settings are regenerated, and a release that only adds settings ships as a patch. A setting the plugin drops loses its attribute.
+
+### Changed
+
+- `jellyfin_plugin` with `name = "Jellyfin Enhanced"` accepts `version = "supported"`, installs the supported release when `version` is unset (it used to install the latest), and warns when `latest` resolves past the supported release. Already-installed plugins are not reinstalled.
+
 ## [0.11.0] - 2026-12-14
 
 ### Changed

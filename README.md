@@ -11,6 +11,7 @@ A [Terraform](https://www.terraform.io) provider for managing [Jellyfin](https:/
 - **Plugin Installation** — Install and uninstall plugins from repositories
 - **Plugin Configuration** — Universal plugin settings via JSON (supports SSO-Auth, and any other plugin)
 - **JellyfinSecurity Plugin Configuration** — Typed settings for the JellyfinSecurity plugin
+- **Jellyfin Enhanced Plugin Configuration** — Typed settings for the Jellyfin Enhanced plugin, generated from its source
 - **System Configuration** — Full server configuration management
 - **Encoding Configuration** — Transcoding and hardware acceleration settings
 - **Networking Configuration** — Ports, HTTPS, remote access, and proxy settings
@@ -212,7 +213,7 @@ TF_ACC=1 go test -v ./internal/provider/
 
 In order to run the full suite of Acceptance tests, run `make testacc`.
 
-`TestAccWireKeysMatchTheServer` checks every JSON key the provider writes against the OpenAPI document of that server; it is what catches a misspelt key, such as an acronym that needs a `wire.Key` override. `TestAccSecurityPluginWireKeysMatchThePlugin` does the same for JellyfinSecurity and runs with `JELLYFIN_RESTART_ACC=1`, as it installs the plugin and restarts the server.
+`TestAccWireKeysMatchTheServer` checks every JSON key the provider writes against the OpenAPI document of that server; it is what catches a misspelt key, such as an acronym that needs a `wire.Key` override. `TestAccSecurityPluginWireKeysMatchThePlugin` does the same for JellyfinSecurity and runs with `JELLYFIN_RESTART_ACC=1`, as it installs the plugin and restarts the server. `TestAccEnhancedPluginWireKeysMatchThePlugin` does the same for Jellyfin Enhanced, also with `JELLYFIN_RESTART_ACC=1`, and also checks that every top-level key the plugin serves is bound, write-only or left out on purpose.
 
 *Note:* Acceptance tests create real resources on a Jellyfin server. They run against the local Jellyfin in Docker that `docker-compose.yml` starts and `scripts/setup_jellyfin.sh` prepares, as shown above.
 
@@ -225,3 +226,17 @@ golangci-lint run
 ### Documentation
 
 To generate or update documentation, run `make generate`.
+
+### Jellyfin Enhanced schema
+
+`jellyfin_enhanced_plugin_configuration` is built from a table of the plugin's settings. `make generate` downloads the Jellyfin Enhanced release pinned in `internal/provider/supported_enhanced_plugin_version.env` from GitHub and writes the table to `internal/provider/enhanced_plugin_configuration_gen.go`, so it needs network access. Offline, point the generator at a local checkout of that release:
+
+```shell
+go run ./internal/cmd/enhancedgen -src <checkout>
+```
+
+Names, descriptions, exclusions, secrets and validators that the table cannot express live in `internal/provider/enhanced_plugin_configuration_overrides.go`. The generator never reads that file.
+
+When a release drops a setting or changes its type, the generator lists the affected settings and writes nothing. Rerun it with `-allow-breaking` to accept the change, and mark the commit as breaking with `!`.
+
+Renovate opens a PR for each new Jellyfin Enhanced release. The `enhanced-regenerate.yaml` workflow runs `make generate` on that PR, commits the result as `chore: regenerate the Jellyfin Enhanced schema` on every bump, and starts the tests on the new commit. A bump that only adds settings ships in a patch release.
