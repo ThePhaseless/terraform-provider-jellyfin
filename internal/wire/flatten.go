@@ -42,8 +42,8 @@ func trieOf(docs []docField) *node {
 }
 
 // FlattenInto reads raw, the document as the server serves it, into model, a
-// pointer to the resource's model struct, whose values serve as the prior
-// values Flatten takes.
+// pointer to the resource's model struct or to a types.Object of the binding's
+// type, whose values serve as the prior values Flatten takes.
 func (b *Binding) FlattenInto(ctx context.Context, raw string, model any) diag.Diagnostics {
 	_, got, diags := b.flattenModel(ctx, raw, model)
 	if diags.HasError() {
@@ -68,7 +68,7 @@ func (b *Binding) FlattenAfterApply(ctx context.Context, raw string, model any) 
 }
 
 func (b *Binding) flattenModel(ctx context.Context, raw string, model any) (prior, got types.Object, diags diag.Diagnostics) {
-	prior, diags = types.ObjectValueFrom(ctx, b.AttrTypes, model)
+	prior, diags = objectOf(ctx, b.AttrTypes, model)
 	if diags.HasError() {
 		return prior, prior, diags
 	}
