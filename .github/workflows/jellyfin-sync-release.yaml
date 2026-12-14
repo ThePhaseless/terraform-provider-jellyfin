@@ -6,9 +6,17 @@ on:
     paths:
       - 'internal/provider/supported_jellyfin_version.env'
       - 'internal/provider/supported_*_plugin_version.env'
+  # A maintainer cuts a release on demand, e.g. to ship a breaking change.
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+# Runs queue instead of overlapping, and each checks out the tip of main, which
+# already holds the tag of the run before it, so two runs cannot cut one tag.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 
 jobs:
   tag:
@@ -18,32 +26,32 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           fetch-depth: 0
-      # Each release supports one Jellyfin release, so a new tested version
-      # is a minor release.
-      - name: Changelog and minor tag
+      # The README's Versioning section is the policy; release_version.sh
+      # applies it to every commit since the last stable tag.
+      - name: Changelog and tag
         id: bump
         run: |
           set -euo pipefail
-          JV="$(grep -oP '(?<=JELLYFIN_VERSION=)[0-9]+(\.[0-9]+)*' internal/provider/supported_jellyfin_version.env)"
-          SV="$(grep -oP '(?<=SECURITY_PLUGIN_VERSION=)[0-9]+(\.[0-9]+)*' internal/provider/supported_security_plugin_version.env)"
-          test -n "$JV" && test -n "$SV"
-          LATEST="$(git tag -l 'v*' --sort=-version:refname | head -1)"
-          BASE="${LATEST#v}"
-          IFS=. read -r MA MI _ <<< "$BASE"
-          NEXT="v${MA}.$((MI + 1)).0"
-          scripts/release_changelog.sh "${NEXT#v}" "$(date +%F)" \
-            "- Supports only Jellyfin ${JV}, with JellyfinSecurity plugin ${SV} (versions tested in CI). Use an earlier provider release for an earlier Jellyfin."
+          NEXT="$(scripts/release_version.sh)"
+          if [ -z "$NEXT" ]; then
+            echo "Nothing since the last release; no tag."
+            exit 0
+          fi
+          scripts/release_changelog.sh "${NEXT#v}" "$(date -u +%F)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add CHANGELOG.md
-          git commit -m "chore: support Jellyfin $JV / JellyfinSecurity $SV and release $NEXT"
+          git commit -m "chore: release $NEXT"
           git tag "$NEXT"
-          git push origin main "$NEXT"
+          # Atomic: a rejected main push must not leave the tag behind.
+          git push --atomic origin main "$NEXT"
           echo "tag=$NEXT" >> "$GITHUB_OUTPUT"
 
   release:
     needs: tag
+    if: needs.tag.outputs.tag != ''
     uses: ./.github/workflows/release.yml
     with:
       ref: ${{ needs.tag.outputs.tag }}

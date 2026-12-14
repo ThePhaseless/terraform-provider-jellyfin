@@ -28,6 +28,10 @@ jobs:
           cache: true
       - run: go mod download
       - run: go build -v .
+      - name: Run release script tests
+        run: |
+          scripts/release_version_test.sh
+          scripts/release_changelog_test.sh
       # Unit tests of every package. The acceptance steps below run only the
       # packages that talk to Jellyfin, and the import tool's step only its
       # TestAcc tests.
