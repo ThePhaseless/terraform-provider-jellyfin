@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-14
+
 ### Changed
 
+- Supports only Jellyfin 12.4, with JellyfinSecurity plugin 2.8.1.1 (versions tested in CI). Use an earlier provider release for an earlier Jellyfin.
 - `jellyfin_plugin`: the new required `repository` takes the `jellyfin_plugin_repository` resource itself (`repository = jellyfin_plugin_repository.example`). `terraform validate` rejects a URL, a name, another resource or a missing value, and Terraform creates the repository before the plugin and destroys it after. An object written out with the same four attributes also passes. Existing plugins are not reinstalled: refresh reads the repository from the package catalog, and when it cannot, the first plan updates the plugin in place to record the configured repository. Changing the repository, its `url` included, only updates state: Jellyfin records no install source and updates plugins from every enabled repository. Use `terraform apply -replace` to reinstall from another repository. A bundled plugin (such as TMDb), which no repository lists, takes the repository object of any registered repository and keeps it as configured. Or drop it from state without uninstalling it (Terraform 1.7+):
 
   ```hcl
