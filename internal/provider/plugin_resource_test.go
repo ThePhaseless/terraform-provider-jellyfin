@@ -24,6 +24,7 @@ const stableRepoURL = "https://repo.jellyfin.org/files/plugin/manifest.json"
 
 func TestAccPluginResource(t *testing.T) {
 	pluginName, pluginVersion := testAccFindInstallablePlugin(t, stableRepoURL)
+	repo := testAccStableRepositoryHCL(t)
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
@@ -32,11 +33,11 @@ func TestAccPluginResource(t *testing.T) {
 			{
 				Config: fmt.Sprintf(`
 resource "jellyfin_plugin" "test" {
-  name           = %q
-  version        = %q
-  repository_url = %q
+  name       = %q
+  version    = %q
+  repository = %s
 }
-`, pluginName, pluginVersion, stableRepoURL),
+`, pluginName, pluginVersion, repo),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttrSet("jellyfin_plugin.test", "id"),
 					resource.TestCheckResourceAttr("jellyfin_plugin.test", "name", pluginName),
@@ -47,9 +48,10 @@ resource "jellyfin_plugin" "test" {
 			},
 			// ImportState by the resource's own ID (round-trip verification).
 			{
-				ResourceName:      "jellyfin_plugin.test",
-				ImportState:       true,
-				ImportStateVerify: true,
+				ResourceName:            "jellyfin_plugin.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"repository"},
 			},
 			// Import by plugin name, as terraform import jellyfin_plugin.x "SSO-Auth"
 			// does, not by the state ID.
@@ -57,15 +59,16 @@ resource "jellyfin_plugin" "test" {
 				ResourceName:            "jellyfin_plugin.test",
 				ImportState:             true,
 				ImportStateVerify:       true,
-				ImportStateVerifyIgnore: []string{"repository_url"},
+				ImportStateVerifyIgnore: []string{"repository"},
 				ImportStateId:           pluginName,
 			},
 			// GET /Plugins lists the dash-free GUID, but a GUID copied from
 			// elsewhere usually has dashes.
 			{
-				ResourceName:      "jellyfin_plugin.test",
-				ImportState:       true,
-				ImportStateVerify: true,
+				ResourceName:            "jellyfin_plugin.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"repository"},
 				ImportStateIdFunc: func(s *terraform.State) (string, error) {
 					id := s.RootModule().Resources["jellyfin_plugin.test"].Primary.ID
 					if len(id) != 32 {
@@ -79,18 +82,18 @@ resource "jellyfin_plugin" "test" {
 			{
 				Config: fmt.Sprintf(`
 resource "jellyfin_plugin" "test" {
-  name           = %q
-  version        = %q
-  repository_url = %q
+  name       = %q
+  version    = %q
+  repository = %s
 }
 
 resource "jellyfin_plugin" "duplicate" {
-  name           = %q
-  version        = %q
-  repository_url = %q
+  name       = %q
+  version    = %q
+  repository = %s
 }
-`, pluginName, pluginVersion, stableRepoURL,
-					pluginName, pluginVersion, stableRepoURL),
+`, pluginName, pluginVersion, repo,
+					pluginName, pluginVersion, repo),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttrSet("jellyfin_plugin.duplicate", "id"),
 					resource.TestCheckResourceAttr("jellyfin_plugin.duplicate", "name", pluginName),
@@ -103,13 +106,14 @@ resource "jellyfin_plugin" "duplicate" {
 func TestAccPluginResourceDestroyRemovesUpdatedVersion(t *testing.T) {
 	pkg := testAccFindUninstalledPackage(t, stableRepoURL, 2)
 	older, newer := pkg.Versions[1].Version, pkg.Versions[0].Version
+	repo := testAccStableRepositoryHCL(t)
 	config := fmt.Sprintf(`
 resource "jellyfin_plugin" "test" {
-  name           = %q
-  version        = %q
-  repository_url = %q
+  name       = %q
+  version    = %q
+  repository = %s
 }
-`, pkg.Name, older, stableRepoURL)
+`, pkg.Name, older, repo)
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
@@ -154,15 +158,16 @@ resource "jellyfin_plugin" "test" {
 func TestAccPluginResourceVersionIsAMinimumWhileUpdatesAreOn(t *testing.T) {
 	pkg := testAccFindUninstalledPackage(t, stableRepoURL, 2)
 	older, newer := pkg.Versions[1].Version, pkg.Versions[0].Version
+	repo := testAccStableRepositoryHCL(t)
 	testAccRestorePluginUpdateTriggers(t)
 	config := func(version string) string {
 		return fmt.Sprintf(`
 resource "jellyfin_plugin" "test" {
-  name           = %q
-  version        = %q
-  repository_url = %q
+  name       = %q
+  version    = %q
+  repository = %s
 }
-`, pkg.Name, version, stableRepoURL)
+`, pkg.Name, version, repo)
 	}
 
 	resource.Test(t, resource.TestCase{
@@ -212,18 +217,19 @@ resource "jellyfin_plugin" "test" {
 func TestAccPluginResourceCreateBeforeDestroyKeepsNewVersion(t *testing.T) {
 	pkg := testAccFindUninstalledPackage(t, stableRepoURL, 2)
 	older, newer := pkg.Versions[1].Version, pkg.Versions[0].Version
+	repo := testAccStableRepositoryHCL(t)
 	config := func(version string) string {
 		return fmt.Sprintf(`
 resource "jellyfin_plugin" "test" {
-  name           = %q
-  version        = %q
-  repository_url = %q
+  name       = %q
+  version    = %q
+  repository = %s
 
   lifecycle {
     create_before_destroy = true
   }
 }
-`, pkg.Name, version, stableRepoURL)
+`, pkg.Name, version, repo)
 	}
 
 	resource.Test(t, resource.TestCase{
@@ -253,14 +259,15 @@ resource "jellyfin_plugin" "test" {
 
 func TestAccPluginResourceLatestVersion(t *testing.T) {
 	pluginName, latest := testAccFindInstallablePlugin(t, stableRepoURL)
+	repo := testAccStableRepositoryHCL(t)
 	config := func(version string) string {
 		return fmt.Sprintf(`
 resource "jellyfin_plugin" "test" {
-  name           = %q
-  version        = %q
-  repository_url = %q
+  name       = %q
+  version    = %q
+  repository = %s
 }
-`, pluginName, version, stableRepoURL)
+`, pluginName, version, repo)
 	}
 	inPlace := resource.ConfigPlanChecks{
 		PreApply: []plancheck.PlanCheck{
@@ -321,10 +328,10 @@ resource "jellyfin_plugin" "test" {
 			{
 				Config: fmt.Sprintf(`
 resource "jellyfin_plugin" "test" {
-  name           = %q
-  repository_url = %q
+  name       = %q
+  repository = %s
 }
-`, pluginName, stableRepoURL),
+`, pluginName, repo),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectResourceAction("jellyfin_plugin.test", plancheck.ResourceActionUpdate),
@@ -338,9 +345,12 @@ resource "jellyfin_plugin" "test" {
 }
 
 // Jellyfin answers 204 to the DELETE of a plugin it bundles without removing
-// it, and cmd/jellyfin-import writes a jellyfin_plugin for each of them.
+// it. cmd/jellyfin-import skips bundled plugins, which no repository lists,
+// but one can still be imported by hand with any registered repository, and
+// Delete must leave it installed.
 func TestAccPluginResourceDestroyLeavesBundledPlugin(t *testing.T) {
 	const name = "TMDb"
+	repo := testAccStableRepositoryHCL(t)
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
@@ -355,9 +365,10 @@ import {
 }
 
 resource "jellyfin_plugin" "test" {
-  name = %[1]q
+  name       = %[1]q
+  repository = %[2]s
 }
-`, name),
+`, name, repo),
 				Check: resource.TestCheckResourceAttr("jellyfin_plugin.test", "name", name),
 			},
 		},
@@ -372,6 +383,7 @@ func TestAccPluginResourcePinSurvivesRestartWithoutUpdateTriggers(t *testing.T) 
 	testAccRestartPreCheck(t, "tests that restart the server")
 	pkg := testAccFindUninstalledPackage(t, stableRepoURL, 2)
 	pinned := pkg.Versions[1].Version
+	repo := testAccStableRepositoryHCL(t)
 	taskID := testAccRestorePluginUpdateTriggers(t)
 
 	resource.Test(t, resource.TestCase{
@@ -386,9 +398,9 @@ resource "jellyfin_scheduled_task" "plugin_updates" {
 }
 
 resource "jellyfin_plugin" "test" {
-  name           = %q
-  version        = %q
-  repository_url = %q
+  name       = %q
+  version    = %q
+  repository = %s
 
   depends_on = [jellyfin_scheduled_task.plugin_updates]
 }
@@ -398,7 +410,7 @@ resource "jellyfin_restart" "test" {
     plugin_version = jellyfin_plugin.test.installed_version
   }
 }
-`, taskID, pkg.Name, pinned, stableRepoURL),
+`, taskID, pkg.Name, pinned, repo),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("jellyfin_plugin.test", "installed_version", pinned),
 					testAccCheckPluginStaysAt(t, pkg.Name, pinned),

@@ -20,6 +20,7 @@ import (
 func TestAccRestartResource(t *testing.T) {
 	testAccRestartPreCheck(t, "the disruptive restart acceptance test")
 	pluginName, pluginVersion := testAccFindInstallablePlugin(t, stableRepoURL)
+	repo := testAccStableRepositoryHCL(t)
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
@@ -28,9 +29,9 @@ func TestAccRestartResource(t *testing.T) {
 			{
 				Config: fmt.Sprintf(`
 resource "jellyfin_plugin" "test" {
-  name           = %q
-  version        = %q
-  repository_url = %q
+  name       = %q
+  version    = %q
+  repository = %s
 }
 
 resource "jellyfin_restart" "after_plugin" {
@@ -38,7 +39,7 @@ resource "jellyfin_restart" "after_plugin" {
     plugin_version = jellyfin_plugin.test.version
   }
 }
-`, pluginName, pluginVersion, stableRepoURL),
+`, pluginName, pluginVersion, repo),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttrSet("jellyfin_restart.after_plugin", "id"),
 					resource.TestCheckResourceAttrSet("jellyfin_restart.after_plugin", "completed_at"),

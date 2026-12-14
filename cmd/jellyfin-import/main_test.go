@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -776,6 +777,9 @@ func TestGeneratePlugins(t *testing.T) {
 	defer server.Close()
 
 	g := &generator{client: client.NewClient(server.URL, "test-key")}
+	if _, _, err := g.generatePluginRepositories(t.Context()); err != nil {
+		t.Fatalf("generatePluginRepositories() error: %v", err)
+	}
 
 	imports, resources, err := g.generatePlugins(t.Context())
 	if err != nil {
@@ -783,16 +787,16 @@ func TestGeneratePlugins(t *testing.T) {
 	}
 
 	if len(imports) != 1 {
-		t.Errorf("expected 1 import block, got %d", len(imports))
+		t.Fatalf("expected 1 import block, got %d", len(imports))
 	}
 	if !strings.Contains(imports[0], "plugin-id-1") {
 		t.Errorf("expected plugin-id-1 in import: %s", imports[0])
 	}
-	if !strings.Contains(resources[0], `name           = "MusicBrainz"`) {
+	if !strings.Contains(resources[0], `name       = "MusicBrainz"`) {
 		t.Errorf("expected plugin name MusicBrainz: %s", resources[0])
 	}
-	if !strings.Contains(resources[0], `repository_url = "https://repo.jellyfin.org/files/plugin/manifest.json"`) {
-		t.Errorf("expected repository_url resolved from packages: %s", resources[0])
+	if !strings.Contains(resources[0], `repository = jellyfin_plugin_repository.jellyfin_stable`) {
+		t.Errorf("expected the repository that packages list the plugin from: %s", resources[0])
 	}
 	if strings.Contains(resources[0], "depends_on") {
 		t.Errorf("expected no depends_on without a PluginUpdates task: %s", resources[0])
@@ -829,7 +833,10 @@ func TestGeneratePluginsDependOnThePluginUpdatesTask(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	g := &generator{client: client.NewClient(server.URL, "test-key")}
+	g := &generator{
+		client:             client.NewClient(server.URL, "test-key"),
+		pluginRepositories: map[string]string{"https://repo.jellyfin.org/files/plugin/manifest.json": "jellyfin_stable"},
+	}
 	if _, _, err := g.generateScheduledTasks(t.Context()); err != nil {
 		t.Fatalf("generateScheduledTasks() error: %v", err)
 	}
@@ -839,10 +846,10 @@ func TestGeneratePluginsDependOnThePluginUpdatesTask(t *testing.T) {
 	}
 
 	want := `resource "jellyfin_plugin" "musicbrainz" {
-  depends_on     = [jellyfin_scheduled_task.update_plugins]
-  name           = "MusicBrainz"
-  repository_url = "https://repo.jellyfin.org/files/plugin/manifest.json"
-  version        = "14.0.0.0"
+  depends_on = [jellyfin_scheduled_task.update_plugins]
+  name       = "MusicBrainz"
+  repository = jellyfin_plugin_repository.jellyfin_stable
+  version    = "14.0.0.0"
 }
 `
 	if len(resources) != 1 || resources[0] != want {
@@ -879,7 +886,7 @@ func TestFullGenerateWritesPluginsAfterThePluginUpdatesTask(t *testing.T) {
 	if task < 0 || plugin < task {
 		t.Errorf("resources.tf lists the PluginUpdates task at %d and the plugin at %d, want the task first:\n%s", task, plugin, resources)
 	}
-	if !strings.Contains(resources[plugin:], "depends_on     = [jellyfin_scheduled_task.update_plugins]") {
+	if !strings.Contains(resources[plugin:], "depends_on = [jellyfin_scheduled_task.update_plugins]") {
 		t.Errorf("the plugin does not depend on the PluginUpdates task:\n%s", resources[plugin:])
 	}
 }
@@ -1133,19 +1140,20 @@ func TestGeneratePluginsWithoutPackagesEndpoint(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	g := &generator{client: client.NewClient(server.URL, "test-key")}
+	var warnings strings.Builder
+	g := &generator{client: client.NewClient(server.URL, "test-key"), warnings: &warnings}
 
 	imports, resources, err := g.generatePlugins(t.Context())
 	if err != nil {
 		t.Fatalf("generatePlugins() should not fail when /Packages is unavailable: %v", err)
 	}
 
-	if len(imports) != 1 {
-		t.Errorf("expected 1 import block, got %d", len(imports))
+	// jellyfin_plugin requires a repository, which nothing resolves.
+	if len(imports) != 0 || len(resources) != 0 {
+		t.Errorf("imports = %q, resources = %q, want none", imports, resources)
 	}
-
-	if strings.Contains(resources[0], "repository_url") {
-		t.Errorf("expected no repository_url when packages are unavailable: %s", resources[0])
+	if got := warnings.String(); !strings.Contains(got, "listing available packages failed") || strings.Contains(got, "no plugin repository") {
+		t.Errorf("warnings = %q, want one naming the failed package listing and none blaming a repository", got)
 	}
 }
 
@@ -1171,21 +1179,29 @@ func TestGeneratePluginsResolvesOnlyTheInstalledVersion(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	g := &generator{client: client.NewClient(server.URL, "test-key")}
+	var warnings strings.Builder
+	g := &generator{
+		client:   client.NewClient(server.URL, "test-key"),
+		warnings: &warnings,
+		pluginRepositories: map[string]string{
+			"https://repo.example/bundled.json": "bundled",
+			"https://repo.example/newer.json":   "newer",
+			"https://repo.example/listed.json":  "listed",
+		},
+	}
 
 	_, resources, err := g.generatePlugins(t.Context())
 	if err != nil {
 		t.Fatalf("generatePlugins() error: %v", err)
 	}
-	if len(resources) != 2 {
-		t.Fatalf("expected 2 resource blocks, got %d", len(resources))
+	if len(resources) != 1 {
+		t.Fatalf("resources = %q, want Listed alone", resources)
 	}
-
-	if strings.Contains(resources[0], "repository_url") {
-		t.Errorf("expected no repository_url for a version the repository does not list: %s", resources[0])
+	if !strings.Contains(resources[0], `repository = jellyfin_plugin_repository.listed`) {
+		t.Errorf("expected the repository listing the installed version: %s", resources[0])
 	}
-	if !strings.Contains(resources[1], `repository_url = "https://repo.example/listed.json"`) {
-		t.Errorf("expected the installed version's repository_url: %s", resources[1])
+	if !strings.Contains(warnings.String(), `"Bundled"`) {
+		t.Errorf("warnings = %q, want one naming Bundled, whose version no repository lists", warnings.String())
 	}
 }
 
@@ -1721,12 +1737,14 @@ func TestGeneratePluginsImportsEachPluginOnce(t *testing.T) {
 		})
 	})
 	mux.HandleFunc("/Packages", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(t, w, []any{})
+		writeJSON(t, w, []map[string]any{{"name": "Foo", "versions": []map[string]any{
+			{"version": "2.0.0.0", "repositoryUrl": "https://repo.example/foo.json"},
+		}}})
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	g := &generator{client: client.NewClient(server.URL, "k")}
+	g := &generator{client: client.NewClient(server.URL, "k"), pluginRepositories: map[string]string{"https://repo.example/foo.json": "foo"}}
 	imports, resources, err := g.generatePlugins(t.Context())
 	if err != nil {
 		t.Fatalf("generatePlugins() error: %v", err)
@@ -1734,7 +1752,7 @@ func TestGeneratePluginsImportsEachPluginOnce(t *testing.T) {
 	if len(imports) != 1 || !strings.Contains(imports[0], `id = "foo-id"`) {
 		t.Fatalf("imports = %q, want Foo alone", imports)
 	}
-	if !strings.Contains(resources[0], `version = "2.0.0.0"`) {
+	if !strings.Contains(resources[0], `version    = "2.0.0.0"`) {
 		t.Errorf("resource = %s, want the version the import reads", resources[0])
 	}
 }
@@ -1764,5 +1782,33 @@ func TestGeneratePluginRepositoriesSkipsSharedNames(t *testing.T) {
 	}
 	if strings.Count(warnings.String(), "skipping plugin repository") != 2 {
 		t.Errorf("warnings = %q, want one for each repository named Repo", warnings.String())
+	}
+}
+
+// A plugin references the repository jellyfin_plugin's Read resolves: the
+// first enabled one with the URL the packages list. When this import skips
+// that repository, the plugin gets no reference.
+func TestGeneratePluginRepositoriesMapsEachURLToTheRepositoryReadResolves(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/Repositories", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, []map[string]any{
+			{"Name": "Repo", "Url": "https://u", "Enabled": true},
+			{"Name": "Repo", "Url": "https://v", "Enabled": true},
+			{"Name": "Other", "Url": "https://u", "Enabled": true},
+			{"Name": "Off", "Url": "https://w", "Enabled": false},
+			{"Name": "On", "Url": "https://w", "Enabled": true},
+			{"Name": "Later", "Url": "https://w", "Enabled": true},
+		})
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	g := &generator{client: client.NewClient(server.URL, "k"), warnings: io.Discard}
+	if _, _, err := g.generatePluginRepositories(t.Context()); err != nil {
+		t.Fatalf("generatePluginRepositories() error: %v", err)
+	}
+	want := map[string]string{"https://u": "", "https://v": "", "https://w": "on"}
+	if !maps.Equal(g.pluginRepositories, want) {
+		t.Errorf("pluginRepositories = %q, want %q", g.pluginRepositories, want)
 	}
 }

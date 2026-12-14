@@ -10,8 +10,8 @@ resource "jellyfin_plugin_repository" "sso" {
 }
 
 resource "jellyfin_plugin" "sso_auth" {
-  name           = "SSO-Auth"
-  repository_url = jellyfin_plugin_repository.sso.url
+  name       = "SSO-Auth"
+  repository = jellyfin_plugin_repository.sso
 }
 
 # Jellyfin loads a newly installed plugin, and serves its configuration, only

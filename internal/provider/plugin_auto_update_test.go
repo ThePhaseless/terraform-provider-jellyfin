@@ -382,7 +382,7 @@ func TestUnitPluginReadCountsAVersionInStateAsPinnedUntilAPlanStoresIt(t *testin
 	r := newFakePluginResource(t, fake)
 	imported := PluginResourceModel{
 		ID: types.StringValue(bookshelfID), Name: types.StringValue("Bookshelf"), Version: types.StringNull(),
-		InstalledVersion: types.StringNull(), Status: types.StringNull(), RepositoryURL: types.StringNull(),
+		InstalledVersion: types.StringNull(), Status: types.StringNull(), Repository: types.ObjectNull(pluginRepositoryAttrTypes),
 	}
 	read := readPlugin(t, r, imported)
 	if read.Diagnostics.HasError() {
@@ -445,7 +445,7 @@ func TestUnitPluginVersionChangeWhileUpdatesAreOn(t *testing.T) {
 		Version:          types.StringValue("99.0.0.0"),
 		InstalledVersion: types.StringValue("99.0.0.0"),
 		Status:           types.StringValue("Active"),
-		RepositoryURL:    types.StringValue(securityPluginRepoURL),
+		Repository:       securityRepository(),
 	}
 	securityPackages := []client.PackageInfo{{Name: securityPluginName, Versions: []client.VersionInfo{{Version: "99.0.0.0"}, {Version: supported}}}}
 	installed := installedBookshelf("13.0.0.0", "13.0.0.0")
@@ -637,21 +637,15 @@ func TestUnitPluginPlanIgnoresScheduleChangesThatDoNotChangeIt(t *testing.T) {
 	}
 }
 
-// A plan that replaces the plugin for a new name or repository_url replaces
-// it under either schedule, so no order of the task and the plugin reports
-// anything, even with a pin the installed version exceeds.
+// A plan that replaces the plugin for a new name replaces it under either
+// schedule, so no order of the task and the plugin reports anything, even
+// with a pin the installed version exceeds.
 func TestUnitPluginPlanIgnoresScheduleChangesForAReplacement(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]func(*PluginResourceModel){
 		"a new name": func(m *PluginResourceModel) {
 			m.Name, m.Version = types.StringValue("Other"), types.StringValue("1.0.0.0")
-		},
-		"a new repository_url": func(m *PluginResourceModel) {
-			m.RepositoryURL = types.StringValue("https://other.example/manifest.json")
-		},
-		"a new repository_url unknown until apply": func(m *PluginResourceModel) {
-			m.RepositoryURL = types.StringUnknown()
 		},
 	}
 	orders := []string{"schedule first", "schedule between refresh and plan", "schedule last"}
@@ -1135,7 +1129,7 @@ func TestUnitPluginLatestNewerThanSupportedWarns(t *testing.T) {
 			Version:          types.StringValue(version),
 			InstalledVersion: types.StringValue(installed),
 			Status:           types.StringValue("Active"),
-			RepositoryURL:    types.StringValue(securityPluginRepoURL),
+			Repository:       securityRepository(),
 		}
 	}
 	const want = "warning Plugin version newer than supported at version"

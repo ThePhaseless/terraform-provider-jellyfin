@@ -5,8 +5,10 @@ package provider
 
 import (
 	"net/http"
+	"reflect"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -44,9 +46,6 @@ func planPlugin(t *testing.T, r *PluginResource, state, plan *PluginResourceMode
 		c := *plan
 		c.ID, c.InstalledVersion, c.Status = types.StringNull(), types.StringNull(), types.StringNull()
 		c.Version = configured
-		if c.RepositoryURL.IsUnknown() {
-			c.RepositoryURL = types.StringNull()
-		}
 		config = &c
 	}
 	return planPluginFor(t, r, state, plan, config, private...)
@@ -85,6 +84,25 @@ func bookshelfPackage(versions ...string) []client.PackageInfo {
 	return []client.PackageInfo{pkg}
 }
 
+// repositoryObject is repository as a jellyfin_plugin_repository named name
+// passes it.
+func repositoryObject(name, url string, enabled bool) types.Object {
+	return types.ObjectValueMust(pluginRepositoryAttrTypes, map[string]attr.Value{
+		"id":      types.StringValue(name),
+		"name":    types.StringValue(name),
+		"url":     types.StringValue(url),
+		"enabled": types.BoolValue(enabled),
+	})
+}
+
+func stableRepository() types.Object {
+	return repositoryObject("Jellyfin Stable", stableRepoURL, true)
+}
+
+func securityRepository() types.Object {
+	return repositoryObject("JellyfinSecurity", securityPluginRepoURL, true)
+}
+
 func plannedBookshelf(version string) PluginResourceModel {
 	return PluginResourceModel{
 		ID:               types.StringUnknown(),
@@ -92,7 +110,7 @@ func plannedBookshelf(version string) PluginResourceModel {
 		Version:          types.StringValue(version),
 		InstalledVersion: types.StringUnknown(),
 		Status:           types.StringUnknown(),
-		RepositoryURL:    types.StringValue(stableRepoURL),
+		Repository:       stableRepository(),
 	}
 }
 
@@ -154,11 +172,11 @@ func TestUnitPluginUpdateOnlyChangesState(t *testing.T) {
 	ctx := t.Context()
 
 	prior := installedBookshelf("13.0.0.0", "13.0.0.0")
-	prior.RepositoryURL = types.StringNull()
+	prior.Repository = types.ObjectNull(pluginRepositoryAttrTypes)
 	planned := prior
 	planned.Version = types.StringValue("latest")
 	planned.Status = types.StringUnknown()
-	planned.RepositoryURL = types.StringUnknown()
+	planned.Repository = stableRepository()
 
 	state := pluginResourceState(t, prior)
 	resp := &resource.UpdateResponse{State: state}
@@ -171,7 +189,8 @@ func TestUnitPluginUpdateOnlyChangesState(t *testing.T) {
 	resp.State.Get(ctx, &got)
 	want := prior
 	want.Version = types.StringValue("latest")
-	if got != want {
+	want.Repository = stableRepository()
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("state = %+v, want %+v", got, want)
 	}
 	if fake.maxInFlight != 0 {
@@ -186,7 +205,7 @@ func TestUnitPluginSupportedKeywordFailsPlanUnlessPackagesResolveIt(t *testing.T
 		Name:             types.StringValue(securityPluginName),
 		Version:          types.StringValue(unpinnedBuild),
 		InstalledVersion: types.StringValue(unpinnedBuild),
-		RepositoryURL:    types.StringValue(securityPluginRepoURL),
+		Repository:       securityRepository(),
 	}
 	supported := installed
 	supported.Version = types.StringValue(pluginVersionSupported)

@@ -26,9 +26,10 @@ const testAccPluginUpdatesDefaultTriggers = `[
   ]`
 
 // testAccPluginUpdatesConfig manages the PluginUpdates task with triggers
-// and pins the named plugin at version. taskExtra and pluginExtra are added
-// to the body of each resource, such as a depends_on.
-func testAccPluginUpdatesConfig(triggers, taskExtra, name, version, pluginExtra string) string {
+// and pins the named plugin at version. repository is the plugin's whole
+// repository line. taskExtra and pluginExtra are added to the body of each
+// resource, such as a depends_on.
+func testAccPluginUpdatesConfig(triggers, taskExtra, name, version, repository, pluginExtra string) string {
 	return fmt.Sprintf(`
 resource "jellyfin_scheduled_task" "plugin_updates" {
   key      = "PluginUpdates"
@@ -37,12 +38,12 @@ resource "jellyfin_scheduled_task" "plugin_updates" {
 }
 
 resource "jellyfin_plugin" "test" {
-  name           = %q
-  version        = %q
-  repository_url = %q
+  name    = %q
+  version = %q
+  %s
   %s
 }
-`, triggers, taskExtra, name, version, stableRepoURL, pluginExtra)
+`, triggers, taskExtra, name, version, repository, pluginExtra)
 }
 
 const (
@@ -59,8 +60,9 @@ const (
 func TestAccPluginResourceTurningUpdatesOffNeedsDependsOn(t *testing.T) {
 	pkg := testAccFindUninstalledPackage(t, stableRepoURL, 2)
 	older, newer := pkg.Versions[1].Version, pkg.Versions[0].Version
+	repo := "repository = " + testAccStableRepositoryHCL(t)
 	testAccRestorePluginUpdateTriggers(t)
-	on := testAccPluginUpdatesConfig(testAccPluginUpdatesDefaultTriggers, testAccTaskDependsOnPlugin, pkg.Name, older, "")
+	on := testAccPluginUpdatesConfig(testAccPluginUpdatesDefaultTriggers, testAccTaskDependsOnPlugin, pkg.Name, older, repo, "")
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
@@ -80,11 +82,11 @@ func TestAccPluginResourceTurningUpdatesOffNeedsDependsOn(t *testing.T) {
 				Check: resource.TestCheckResourceAttr("jellyfin_plugin.test", "installed_version", newer),
 			},
 			{
-				Config:      testAccPluginUpdatesConfig("[]", testAccTaskDependsOnPlugin, pkg.Name, older, ""),
+				Config:      testAccPluginUpdatesConfig("[]", testAccTaskDependsOnPlugin, pkg.Name, older, repo, ""),
 				ExpectError: regexp.MustCompile(`Update Plugins schedule planned after the plugins it affects`),
 			},
 			{
-				Config: testAccPluginUpdatesConfig("[]", "", pkg.Name, older, testAccPluginDependsOnTask),
+				Config: testAccPluginUpdatesConfig("[]", "", pkg.Name, older, repo, testAccPluginDependsOnTask),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectResourceAction("jellyfin_scheduled_task.plugin_updates", plancheck.ResourceActionUpdate),
@@ -111,8 +113,9 @@ func TestAccPluginResourceTurningUpdatesOffNeedsDependsOn(t *testing.T) {
 func TestAccPluginResourceUnknownUpdateScheduleCountsAsOn(t *testing.T) {
 	pkg := testAccFindUninstalledPackage(t, stableRepoURL, 2)
 	older, newer := pkg.Versions[1].Version, pkg.Versions[0].Version
+	repo := "repository = " + testAccStableRepositoryHCL(t)
 	taskID := testAccRestorePluginUpdateTriggers(t)
-	known := testAccPluginUpdatesConfig(testAccPluginUpdatesDefaultTriggers, "", pkg.Name, older, testAccPluginDependsOnTask)
+	known := testAccPluginUpdatesConfig(testAccPluginUpdatesDefaultTriggers, "", pkg.Name, older, repo, testAccPluginDependsOnTask)
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
@@ -139,7 +142,7 @@ func TestAccPluginResourceUnknownUpdateScheduleCountsAsOn(t *testing.T) {
 resource "terraform_data" "triggers" {
   input = ` + testAccPluginUpdatesDefaultTriggers + `
 }
-` + testAccPluginUpdatesConfig("terraform_data.triggers.output", "", pkg.Name, older, testAccPluginDependsOnTask),
+` + testAccPluginUpdatesConfig("terraform_data.triggers.output", "", pkg.Name, older, repo, testAccPluginDependsOnTask),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{
 						plancheck.ExpectUnknownValue("jellyfin_scheduled_task.plugin_updates", tfjsonpath.New("triggers")),
@@ -160,12 +163,17 @@ resource "terraform_data" "triggers" {
 // TestAccPluginResourceUpgradeFromV050 applies a pinned plugin and the
 // PluginUpdates task with 0.5.0, whose state holds no private state, and then
 // lets the task update the plugin: this provider counts the version in state
-// as pinned and keeps the update, so it plans no change.
+// as pinned and keeps the update, so it plans no change. The empty plan also
+// shows that the state 0.5.0 wrote migrates without a replacement: refresh
+// resolves the repository the configuration names.
 func TestAccPluginResourceUpgradeFromV050(t *testing.T) {
 	pkg := testAccFindUninstalledPackage(t, stableRepoURL, 2)
 	older, newer := pkg.Versions[1].Version, pkg.Versions[0].Version
+	repo := "repository = " + testAccStableRepositoryHCL(t)
 	testAccRestorePluginUpdateTriggers(t)
-	config := testAccPluginUpdatesConfig(testAccPluginUpdatesDefaultTriggers, "", pkg.Name, older, testAccPluginDependsOnTask)
+	config := func(repository string) string {
+		return testAccPluginUpdatesConfig(testAccPluginUpdatesDefaultTriggers, "", pkg.Name, older, repository, testAccPluginDependsOnTask)
+	}
 	namespace, _, _ := strings.Cut(providerSource, "/")
 	t.Setenv(resource.EnvTfAccProviderNamespace, namespace)
 
@@ -175,13 +183,14 @@ func TestAccPluginResourceUpgradeFromV050(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				ExternalProviders: v050,
-				Config:            config,
-				Check:             resource.TestCheckResourceAttr("jellyfin_plugin.test", "installed_version", older),
+				// 0.5.0 has no repository argument.
+				Config: config(fmt.Sprintf("repository_url = %q", stableRepoURL)),
+				Check:  resource.TestCheckResourceAttr("jellyfin_plugin.test", "installed_version", older),
 			},
 			{
 				PreConfig:                func() { testAccUpdatePluginAsTheTaskWould(t, pkg.Name, older, newer) },
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
-				Config:                   config,
+				Config:                   config(repo),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},

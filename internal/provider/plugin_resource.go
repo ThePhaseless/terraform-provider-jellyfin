@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -21,6 +22,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 
 	"github.com/ThePhaseless/terraform-provider-jellyfin/internal/client"
@@ -84,7 +86,16 @@ type PluginResourceModel struct {
 	Version          types.String `tfsdk:"version"`
 	InstalledVersion types.String `tfsdk:"installed_version"`
 	Status           types.String `tfsdk:"status"`
-	RepositoryURL    types.String `tfsdk:"repository_url"`
+	Repository       types.Object `tfsdk:"repository"`
+}
+
+// pluginRepositoryAttrTypes are the attribute types of repository, those of
+// PluginRepositoryResourceModel.
+var pluginRepositoryAttrTypes = map[string]attr.Type{
+	"id":      types.StringType,
+	"name":    types.StringType,
+	"url":     types.StringType,
+	"enabled": types.BoolType,
 }
 
 func (r *PluginResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -93,7 +104,8 @@ func (r *PluginResource) Metadata(_ context.Context, req resource.MetadataReques
 
 func (r *PluginResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Installs a plugin on the Jellyfin server. The server may require a restart after installation.\n\n" +
+		Description: "Installs a plugin on the Jellyfin server. The server may require a restart after installation. " +
+			"Pass the jellyfin_plugin_repository the plugin installs from as repository; Jellyfin installs only from registered, enabled repositories.\n\n" +
 			"Jellyfin's Update Plugins scheduled task (key PluginUpdates) upgrades every plugin to the newest compatible version its repositories offer, at startup and every 24 hours by default. " +
 			"While that task has at least one trigger, automatic updates are on and version is a minimum: any installed version at least as new satisfies it, and creating the resource adopts a newer installed version instead of installing an older one. " +
 			"While the task has no triggers, or the server has no such task, version is exact, and the next apply reinstalls the configured version over any other. " +
@@ -105,7 +117,8 @@ func (r *PluginResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			"Keep the task and the plugins on one provider configuration. " +
 			"A plan that cannot know the schedule, such as with triggers unknown until apply or -refresh=false, warns, and the next plan corrects it.\n\n" +
 			"Replacing the resource also replaces the resources that take its id, such as jellyfin_plugin_configuration, because the id is unknown until the plugin is installed again. They then write their configuration again, which Jellyfin accepts only once a restart has loaded the reinstalled plugin, so put a jellyfin_restart between them, as the jellyfin_security_plugin_configuration example does.",
-		MarkdownDescription: "Installs a plugin on the Jellyfin server. The server may require a restart after installation.\n\n" +
+		MarkdownDescription: "Installs a plugin on the Jellyfin server. The server may require a restart after installation. " +
+			"Pass the `jellyfin_plugin_repository` the plugin installs from as `repository`; Jellyfin installs only from registered, enabled repositories.\n\n" +
 			"Jellyfin's *Update Plugins* scheduled task (key `PluginUpdates`) upgrades every plugin to the newest compatible version its repositories offer, at startup and every 24 hours by default. " +
 			"While that task has at least one trigger, automatic updates are on and `version` is a minimum: any installed version at least as new satisfies it, and creating the resource adopts a newer installed version instead of installing an older one. " +
 			"While the task has no triggers, or the server has no such task, `version` is exact, and the next apply reinstalls the configured version over any other. " +
@@ -161,19 +174,34 @@ func (r *PluginResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
-			"repository_url": schema.StringAttribute{
-				Description:         "The repository URL from which to install the plugin. Required when creating the resource and resolved automatically on import when the exact package version is still available.",
-				MarkdownDescription: "The repository URL from which to install the plugin. Required when creating the resource and resolved automatically on import when the exact package version is still available.",
-				Optional:            true,
-				Computed:            true,
-				Validators: []validator.String{
-					stringvalidator.LengthAtLeast(1),
-				},
-				// An unset value is planned unknown when version changes in place;
-				// replacing on it would reinstall the plugin.
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.UseStateForUnknown(),
-					stringplanmodifier.RequiresReplaceIfConfigured(),
+			"repository": schema.SingleNestedAttribute{
+				Description:         "The jellyfin_plugin_repository the plugin installs from. Pass the resource itself, as in repository = jellyfin_plugin_repository.example. terraform validate rejects a URL, a name or another resource, and the reference makes Terraform create the repository before the plugin and destroy it after. An object written out with the same four attributes also passes, since Terraform cannot tell it from a reference. Changing the repository, its url included, only updates state and never reinstalls the plugin: Jellyfin records no install source, and its Update Plugins task updates plugins from every enabled repository. Use terraform apply -replace to reinstall. On import, and for state written by releases that had repository_url, refresh reads the first registered, enabled repository whose URL the package catalog lists for the installed version.",
+				MarkdownDescription: "The `jellyfin_plugin_repository` the plugin installs from. Pass the resource itself, as in `repository = jellyfin_plugin_repository.example`. `terraform validate` rejects a URL, a name or another resource, and the reference makes Terraform create the repository before the plugin and destroy it after. An object written out with the same four attributes also passes, since Terraform cannot tell it from a reference. Changing the repository, its `url` included, only updates state and never reinstalls the plugin: Jellyfin records no install source, and its *Update Plugins* task updates plugins from every enabled repository. Use `terraform apply -replace` to reinstall. On import, and for state written by releases that had `repository_url`, refresh reads the first registered, enabled repository whose URL the package catalog lists for the installed version.",
+				Required:            true,
+				Attributes: map[string]schema.Attribute{
+					"id": schema.StringAttribute{
+						Description:         "The plugin repository resource identifier, which is its name.",
+						MarkdownDescription: "The plugin repository resource identifier, which is its name.",
+						Required:            true,
+					},
+					"name": schema.StringAttribute{
+						Description:         "The repository name.",
+						MarkdownDescription: "The repository name.",
+						Required:            true,
+					},
+					"url": schema.StringAttribute{
+						Description:         "The repository URL, which Jellyfin installs the plugin from.",
+						MarkdownDescription: "The repository URL, which Jellyfin installs the plugin from.",
+						Required:            true,
+						Validators: []validator.String{
+							stringvalidator.LengthAtLeast(1),
+						},
+					},
+					"enabled": schema.BoolAttribute{
+						Description:         "Whether the repository is enabled.",
+						MarkdownDescription: "Whether the repository is enabled.",
+						Required:            true,
+					},
 				},
 			},
 		},
@@ -191,11 +219,9 @@ func (r *PluginResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 
-	if data.RepositoryURL.ValueString() == "" {
-		resp.Diagnostics.AddError(
-			"Missing plugin repository URL",
-			"The repository_url attribute must be set when installing a plugin so the provider can reproduce the install source.",
-		)
+	var repository PluginRepositoryResourceModel
+	resp.Diagnostics.Append(data.Repository.As(ctx, &repository, basetypes.ObjectAsOptions{})...)
+	if resp.Diagnostics.HasError() {
 		return
 	}
 	pinned := !data.Version.IsNull() && !data.Version.IsUnknown()
@@ -229,7 +255,7 @@ func (r *PluginResource) Create(ctx context.Context, req resource.CreateRequest,
 	installed, adopted := installedToKeep(plugins, data.Name.ValueString(), resolvedVersion, schedule)
 
 	if installed == nil {
-		if err := r.client.InstallPlugin(ctx, data.Name.ValueString(), resolvedVersion, data.RepositoryURL.ValueString()); err != nil {
+		if err := r.client.InstallPlugin(ctx, data.Name.ValueString(), resolvedVersion, repository.URL.ValueString()); err != nil {
 			resp.Diagnostics.AddError("Failed to install plugin", err.Error()+notOfferedHint(err, data.Name.ValueString(), resolvedVersion))
 			return
 		}
@@ -347,11 +373,8 @@ func (r *PluginResource) Read(ctx context.Context, req resource.ReadRequest, res
 		data.Version = types.StringValue(p.Version)
 	}
 
-	if data.RepositoryURL.ValueString() == "" {
-		repoURL := r.resolveRepositoryURL(ctx, data.Name.ValueString(), p.Version)
-		if repoURL != "" {
-			data.RepositoryURL = types.StringValue(repoURL)
-		}
+	if data.Repository.IsNull() {
+		data.Repository = r.resolveRepository(ctx, data.Name.ValueString(), p.Version, &resp.Diagnostics)
 	}
 
 	resp.Diagnostics.Append(storeAutoUpdate(ctx, resp.Private, schedule)...)
@@ -386,9 +409,8 @@ func (r *PluginResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 	if req.Plan.Raw.IsNull() {
 		return
 	}
-	var configured, configuredRepository types.String
+	var configured types.String
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("version"), &configured)...)
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("repository_url"), &configuredRepository)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -426,11 +448,11 @@ func (r *PluginResource) ModifyPlan(ctx context.Context, req resource.ModifyPlan
 
 	// Only an installed version newer than the required one is kept with
 	// updates on and reinstalled with them off, unless the plan replaces the
-	// plugin anyway: name and repository_url replace it as their plan
-	// modifiers do, which the framework does not tell ModifyPlan. A
-	// replacement -replace asks for is not seen at all; a tainted plugin is
-	// planned with a null state and never gets here.
-	replaced := !plan.Name.Equal(state.Name) || (!configuredRepository.IsNull() && !configuredRepository.Equal(state.RepositoryURL))
+	// plugin anyway: only name replaces it, as its plan modifier does, which
+	// the framework does not tell ModifyPlan. A replacement -replace asks for
+	// is not seen at all; a tainted plugin is planned with a null state and
+	// never gets here.
+	replaced := !plan.Name.Equal(state.Name)
 	sensitive := !replaced && !configured.IsNull() && known && release.Compare(installed, required) > 0
 	if r.client != nil {
 		resp.Diagnostics.Append(autoUpdateWalkFor(r.client).checkPlugin(normalizeGUID(state.ID.ValueString()), pluginAutoUpdate{
@@ -497,9 +519,6 @@ func (r *PluginResource) Update(ctx context.Context, req resource.UpdateRequest,
 	}
 	if plan.Status.IsUnknown() {
 		plan.Status = state.Status
-	}
-	if plan.RepositoryURL.IsUnknown() {
-		plan.RepositoryURL = state.RepositoryURL
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -704,7 +723,7 @@ func notOfferedHint(err error, name, version string) string {
 	if !client.IsNotFound(err) {
 		return ""
 	}
-	return fmt.Sprintf("\n\nNo enabled plugin repository offers %s %s for this server's Jellyfin version. Check the version as the repository lists it (four parts, such as 13.0.0.0), and the repository_url.", name, version)
+	return fmt.Sprintf("\n\nNo enabled plugin repository offers %s %s for this server's Jellyfin version. Check the version as the repository lists it (four parts, such as 13.0.0.0), and that the repository lists it.", name, version)
 }
 
 // versionDescribes reports whether version in state still describes installed: a keyword,
@@ -764,25 +783,46 @@ func samePluginVersion(got, want string) bool {
 	return release.Compare(got, want) == 0
 }
 
-// resolveRepositoryURL finds the repository URL of the plugin name at
-// version from the packages the server offers, or returns "".
-func (r *PluginResource) resolveRepositoryURL(ctx context.Context, name, version string) string {
+// resolveRepository returns the first registered, enabled repository with
+// the URL the server's packages list for the plugin name at version, or null.
+// Only enabled repositories feed the packages.
+func (r *PluginResource) resolveRepository(ctx context.Context, name, version string, diags *diag.Diagnostics) types.Object {
+	missing := types.ObjectNull(pluginRepositoryAttrTypes)
 	pkgs, err := r.client.GetAvailablePackages(ctx)
 	if err != nil {
-		tflog.Debug(ctx, "Could not resolve repository URL for plugin (packages unavailable)", map[string]any{
+		tflog.Debug(ctx, "Could not resolve repository for plugin (packages unavailable)", map[string]any{
 			"plugin": name,
 			"error":  err.Error(),
 		})
-		return ""
+		return missing
 	}
 	repositoryURL := PluginRepositoryURL(pkgs, name, version)
 	if repositoryURL == "" {
-		tflog.Debug(ctx, "Could not resolve repository URL for plugin (exact version unavailable)", map[string]any{
+		tflog.Debug(ctx, "Could not resolve repository for plugin (exact version unavailable)", map[string]any{
 			"plugin":  name,
 			"version": version,
 		})
+		return missing
 	}
-	return repositoryURL
+	repos, err := r.client.GetPluginRepositories(ctx)
+	if err != nil {
+		tflog.Debug(ctx, "Could not resolve repository for plugin (repositories unavailable)", map[string]any{
+			"plugin": name,
+			"error":  err.Error(),
+		})
+		return missing
+	}
+	i := slices.IndexFunc(repos, func(repo client.PluginRepository) bool { return repo.Enabled && repo.URL == repositoryURL })
+	if i < 0 {
+		tflog.Debug(ctx, "Could not resolve repository for plugin (no enabled repository has the URL)", map[string]any{
+			"plugin": name,
+			"url":    repositoryURL,
+		})
+		return missing
+	}
+	repository, d := types.ObjectValueFrom(ctx, pluginRepositoryAttrTypes, pluginRepositoryModel(repos[i]))
+	diags.Append(d...)
+	return repository
 }
 
 // PluginRepositoryURL returns the repository URL jellyfin_plugin reads for
