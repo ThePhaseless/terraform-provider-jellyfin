@@ -2,8 +2,9 @@
 schema_version = 1
 
 project {
-  license        = "MPL-2.0"
-  copyright_year = 2021
+  license          = "MPL-2.0"
+  copyright_holder = "ThePhaseless"
+  copyright_year   = 2026
 
   header_ignore = [
     # examples used within documentation (prose)
