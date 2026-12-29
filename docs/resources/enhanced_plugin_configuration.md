@@ -3,12 +3,12 @@
 page_title: "jellyfin_enhanced_plugin_configuration Resource - Jellyfin"
 subcategory: ""
 description: |-
-  Manages the Jellyfin Enhanced plugin configuration with typed attributes generated from the plugin's source, release 12.19.0.0. The plugin must be installed and loaded. Each setting left out keeps the value the plugin has. Credentials are write-only *_wo attributes, sent on create and whenever their *_wo_version changes, so they never reach the plan or state. The plugin rewrites some values on save, such as day counts it clamps and custom tag rules it trims, so configure them as it stores them. Unset fields of a list element, or of an object inside another object, take the plugin default.
+  Manages the Jellyfin Enhanced plugin configuration with typed attributes generated from the plugin's source, release 12.20.0.0. The plugin must be installed and loaded. Each setting left out keeps the value the plugin has. Credentials are write-only *_wo attributes, sent on create and whenever their *_wo_version changes, so they never reach the plan or state. The plugin rewrites some values on save, such as day counts it clamps and custom tag rules it trims, so configure them as it stores them. Unset fields of a list element, or of an object inside another object, take the plugin default.
 ---
 
 # jellyfin_enhanced_plugin_configuration (Resource)
 
-Manages the Jellyfin Enhanced plugin configuration with typed attributes generated from the plugin's source, release 12.19.0.0. The plugin must be installed and loaded. Each setting left out keeps the value the plugin has. Credentials are write-only `*_wo` attributes, sent on create and whenever their `*_wo_version` changes, so they never reach the plan or state. The plugin rewrites some values on save, such as day counts it clamps and custom tag rules it trims, so configure them as it stores them. Unset fields of a list element, or of an object inside another object, take the plugin default.
+Manages the Jellyfin Enhanced plugin configuration with typed attributes generated from the plugin's source, release 12.20.0.0. The plugin must be installed and loaded. Each setting left out keeps the value the plugin has. Credentials are write-only `*_wo` attributes, sent on create and whenever their `*_wo_version` changes, so they never reach the plan or state. The plugin rewrites some values on save, such as day counts it clamps and custom tag rules it trims, so configure them as it stores them. Unset fields of a list element, or of an object inside another object, take the plugin default.
 
 ## Example Usage
 
@@ -112,6 +112,7 @@ variable "tmdb_api_key" {
 - `auto_movie_request_fallback_on_4k` (Boolean) Jellyfin Enhanced setting `AutoMovieRequestFallbackOn4k`. Plugin default: `true`.
 - `auto_movie_request_minutes_watched` (Number) Jellyfin Enhanced setting `AutoMovieRequestMinutesWatched`. Plugin default: `20`.
 - `auto_movie_request_quality_mode` (String) Jellyfin Enhanced setting `AutoMovieRequestQualityMode`. Plugin default: `"default"`.
+- `auto_movie_request_skip_if_4k` (Boolean) Jellyfin Enhanced setting `AutoMovieRequestSkipIf4k`. Plugin default: `false`.
 - `auto_movie_request_trigger_type` (String) Jellyfin Enhanced setting `AutoMovieRequestTriggerType`. Plugin default: `"OnMinutesWatched"`.
 - `auto_pause_enabled` (Boolean) Jellyfin Enhanced setting `AutoPauseEnabled`. Plugin default: `true`.
 - `auto_pip_enabled` (Boolean) Jellyfin Enhanced setting `AutoPipEnabled`. Plugin default: `false`.
@@ -193,6 +194,10 @@ variable "tmdb_api_key" {
 - `downloads_page_show_issues` (Boolean) Jellyfin Enhanced setting `DownloadsPageShowIssues`. Plugin default: `false`.
 - `downloads_poll_interval_seconds` (Number) Jellyfin Enhanced setting `DownloadsPollIntervalSeconds`. Plugin default: `30`.
 - `downloads_show_history` (Boolean) Jellyfin Enhanced setting `DownloadsShowHistory`. Plugin default: `true`.
+- `downloads_status_badge_accent` (Boolean) Jellyfin Enhanced setting `DownloadsStatusBadgeAccent`. Plugin default: `false`.
+- `downloads_status_badge_enabled` (Boolean) Jellyfin Enhanced setting `DownloadsStatusBadgeEnabled`. Plugin default: `false`.
+- `downloads_tab_badge_accent` (Boolean) Jellyfin Enhanced setting `DownloadsTabBadgeAccent`. Plugin default: `false`.
+- `downloads_tab_badge_enabled` (Boolean) Jellyfin Enhanced setting `DownloadsTabBadgeEnabled`. Plugin default: `false`.
 - `downloads_use_custom_tabs` (Boolean) Jellyfin Enhanced setting `DownloadsUseCustomTabs`. Plugin default: `false`.
 - `downloads_use_native_tab` (Boolean) Jellyfin Enhanced setting `DownloadsUseNativeTab`. Plugin default: `false`.
 - `downloads_use_plugin_pages` (Boolean) Jellyfin Enhanced setting `DownloadsUsePluginPages`. Plugin default: `false`.
@@ -237,6 +242,7 @@ variable "tmdb_api_key" {
 - `hide_reviews_from_hidden_users` (Boolean) Jellyfin Enhanced setting `HideReviewsFromHiddenUsers`. Plugin default: `true`.
 - `icon_style` (String) Jellyfin Enhanced setting `IconStyle`. Plugin default: `"emoji"`.
 - `ignore_providers` (String) Jellyfin Enhanced setting `IGNORE_PROVIDERS`.
+- `jellyseerr_allowed_tag_exclusion_patterns` (String) Jellyfin Enhanced setting `JellyseerrAllowedTagExclusionPatterns`.
 - `jellyseerr_api_key_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) API key for Jellyseerr. Write-only, never stored in plan or state. Sent on create and whenever `jellyseerr_api_key_wo_version` changes; otherwise the plugin keeps what it has. An empty string clears it. Terraform cannot read the stored value back, so it does not see a change made outside Terraform. Requires Terraform 1.11 or later.
 - `jellyseerr_api_key_wo_version` (Number) Change this to send `jellyseerr_api_key_wo` again, for example after rotating the secret.
 - `jellyseerr_auto_import_users` (Boolean) Jellyfin Enhanced setting `JellyseerrAutoImportUsers`.
@@ -540,6 +546,7 @@ variable "tmdb_api_key" {
 - `tmdb_api_key_wo_version` (Number) Change this to send `tmdb_api_key_wo` again, for example after rotating the secret.
 - `toast_duration` (Number) Jellyfin Enhanced setting `ToastDuration`. Plugin default: `1500`.
 - `trigger_seerr_scan_on_item_added` (Boolean) Jellyfin Enhanced setting `TriggerSeerrScanOnItemAdded`. Plugin default: `false`.
+- `trusted_users` (String) Jellyfin Enhanced setting `TrustedUsers`.
 - `use_icons` (Boolean) Jellyfin Enhanced setting `UseIcons`. Plugin default: `true`.
 - `versions_tag_order` (Number) Jellyfin Enhanced setting `VersionsTagOrder`. Plugin default: `11`.
 - `video_codec_tag_order` (Number) Jellyfin Enhanced setting `VideoCodecTagOrder`. Plugin default: `5`.
