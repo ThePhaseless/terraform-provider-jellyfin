@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-29
+
+### Changed
+
+- Supports only Jellyfin 12.4, with JellyfinEnhanced plugin 12.20.0.0 and JellyfinSecurity plugin 2.8.1.1 (versions tested in CI). Use an earlier provider release for an earlier Jellyfin.
+
 ## [0.12.0] - 2026-12-14
 
 ### Added
